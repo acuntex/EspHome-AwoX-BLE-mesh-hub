@@ -23,7 +23,7 @@ jobs:
     outputs:
       versions: ${{ steps.lookup.outputs.versions }}
     steps:
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -73,7 +73,7 @@ jobs:
       # An empty cache entry marks a version that already built successfully
       - name: Check if this version was tested before
         id: tested
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .tested
           key: esphome-tested-${{ matrix.esphome }}
@@ -83,10 +83,10 @@ jobs:
         if: steps.tested.outputs.cache-hit == 'true' && !inputs.force
         run: echo "ESPHome ${{ matrix.esphome }} was tested before, nothing to do"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.tested.outputs.cache-hit != 'true' || inputs.force
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.tested.outputs.cache-hit != 'true' || inputs.force
         with:
           python-version: "3.13"
@@ -111,7 +111,7 @@ jobs:
 
       - name: Save tested marker
         if: steps.tested.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .tested
           key: esphome-tested-${{ matrix.esphome }}
