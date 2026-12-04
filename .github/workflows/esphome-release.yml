@@ -105,6 +105,10 @@ jobs:
         if: (steps.tested.outputs.cache-hit != 'true' || inputs.force) && !cancelled()
         run: esphome compile tests/test-mqtt.yaml
 
+      - name: Build test-dim
+        if: (steps.tested.outputs.cache-hit != 'true' || inputs.force) && !cancelled()
+        run: esphome compile tests/test-dim.yaml
+
       - name: Mark version as tested
         if: steps.tested.outputs.cache-hit != 'true'
         run: mkdir -p .tested
