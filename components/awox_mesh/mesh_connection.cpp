@@ -607,7 +607,7 @@ void MeshConnection::write_command(int command, const std::string &data, int des
 void MeshConnection::request_status() {
   if (this->connected()) {
     ESP_LOGD(TAG, "[%u] [%s] request status update", this->get_conn_id(), this->address_str_);
-    this->write_command(C_REQUEST_STATUS, {0x10}, 0xffff);
+    this->write_command(C_REQUEST_STATUS, {0x10}, BROADCAST_DESTINATION);
   }
 }
 

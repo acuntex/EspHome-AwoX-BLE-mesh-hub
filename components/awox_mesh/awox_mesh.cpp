@@ -716,11 +716,13 @@ void AwoxMesh::send_next() {
     auto *connection = this->connections_[i];
     if (!connection->ready_to_send())
       continue;
-    // Only when something may be sent, and once for all links
-    if (links.empty())
-      links = this->link_views_();
     Packet packet;
-    auto takes = [&links, i](int dest) { return link_takes(links, i, dest); };
+    // The view of the links is only built when there is something to send, and once for all links
+    auto takes = [this, &links, i](int dest) {
+      if (links.empty())
+        links = this->link_views_();
+      return link_takes(links, i, dest);
+    };
     if (this->sender_.take(esphome::millis(), takes, packet))
       connection->send(packet);
   }
