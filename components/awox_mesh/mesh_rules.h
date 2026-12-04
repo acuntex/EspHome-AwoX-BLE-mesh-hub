@@ -37,5 +37,12 @@ bool device_info_due(bool identified, bool groups_known, uint8_t requests, uint3
 // The devices whose open commands a group command replaces: the members, all when they are not known or for group 0
 std::vector<int> replaced_by_group_command(int group_id, const std::vector<int> &members, const std::vector<int> &all);
 
+// The number of the next packet: 3 bytes, never 0
+uint32_t next_sequence(uint32_t sequence);
+
+// Whether a device with this manufacturer data (company 0x0160, without the company id) may be connected to:
+// remotes and sensors may not, they sleep
+bool may_be_entry(const uint8_t *data, size_t size);
+
 }  // namespace awox_mesh
 }  // namespace esphome

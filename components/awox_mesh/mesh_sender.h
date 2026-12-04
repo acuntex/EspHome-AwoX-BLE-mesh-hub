@@ -29,7 +29,6 @@ enum class Request : uint8_t {
   DEVICE_INFO,
   GROUPS,
   POWER_MEASUREMENT,
-  DEVICE_VERSION,
   // Settings of the color loop, sent before the effect starts
   FADE_DURATION,
   COLOR_DURATION,
@@ -47,7 +46,7 @@ class MeshSender {
   DestinationIntent &destination(int dest);
 
   // One waits per destination and kind, the newest argument counts. `argument` is for the durations.
-  void request(int dest, Request kind, uint8_t argument = 0);
+  void request(int dest, Request kind, uint32_t argument = 0);
 
   // Whether any link can send. Call on changes.
   void set_link_up(bool up);
@@ -64,7 +63,7 @@ class MeshSender {
   struct Pending {
     int dest;
     Request kind;
-    uint8_t argument;
+    uint32_t argument;
   };
 
   enum class Pass { FIRST_SEND, RESEND, ASK };

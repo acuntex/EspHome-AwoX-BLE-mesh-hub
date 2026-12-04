@@ -32,7 +32,15 @@ static Packet wish_packet(int dest, const DestinationIntent &intent, Action acti
   return packet;
 }
 
-static Packet request_packet(int dest, Request kind, uint8_t argument) {
+// 4 bytes, lowest first
+static std::string duration_data(uint32_t duration) {
+  std::string data;
+  for (int shift = 0; shift < 32; shift += 8)
+    data.push_back(static_cast<char>((duration >> shift) & 0xff));
+  return data;
+}
+
+static Packet request_packet(int dest, Request kind, uint32_t argument) {
   Packet packet;
   packet.dest = dest;
   switch (kind) {
@@ -52,17 +60,13 @@ static Packet request_packet(int dest, Request kind, uint8_t argument) {
       packet.command = COMMAND_DEVICE_INFO_QUERY;
       packet.data = {0x10, 0x13};
       break;
-    case Request::DEVICE_VERSION:
-      packet.command = COMMAND_DEVICE_INFO_QUERY;
-      packet.data = {0x10, 0x02};
-      break;
     case Request::FADE_DURATION:
       packet.command = C_SEQUENCE_FADE_DURATION;
-      packet.data = {static_cast<char>(argument)};
+      packet.data = duration_data(argument);
       break;
     case Request::COLOR_DURATION:
       packet.command = C_SEQUENCE_COLOR_DURATION;
-      packet.data = {static_cast<char>(argument)};
+      packet.data = duration_data(argument);
       break;
   }
   return packet;
@@ -81,7 +85,7 @@ DestinationIntent &MeshSender::destination(int dest) {
   return intent;
 }
 
-void MeshSender::request(int dest, Request kind, uint8_t argument) {
+void MeshSender::request(int dest, Request kind, uint32_t argument) {
   for (Pending &pending : this->requests_) {
     if (pending.dest == dest && pending.kind == kind) {
       pending.argument = argument;

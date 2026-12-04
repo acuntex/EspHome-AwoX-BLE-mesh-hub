@@ -33,15 +33,15 @@ class MeshConnection : public esp32_ble_client::BLEClientBase {
   /**
    * Packet counter used to tag transmitted packets.
    */
-  int packet_count = 1;
+  uint32_t packet_count = 1;
   uint32_t last_send_command = 0;
-  uint32_t command_debounce_time = 180;
+  uint32_t command_debounce_time = 200;  // the pause of the app
 
   // True once the session key of the current link exists
   bool mesh_paired_ = false;
   uint32_t unpaired_since_ = 0;
 
-  uint32_t pairing_timeout_{10000};
+  uint32_t pairing_timeout_{5000};
 
   std::function<void()> disconnect_callback;
 

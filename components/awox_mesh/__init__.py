@@ -330,7 +330,7 @@ CONFIG_SCHEMA = cv.All(
                 cv.Optional(key): cv.invalid(f"'{key}' has been removed: {instead}")
                 for key, instead in _REMOVED_COMMAND_OPTIONS.items()
             },
-            cv.Optional(CONF_PAIRING_TIMEOUT, default="10s"): _TIMING,
+            cv.Optional(CONF_PAIRING_TIMEOUT, default="5s"): _TIMING,
             cv.Optional(CONF_MIN_RSSI): cv.int_range(min=-100, max=-10),
             cv.Optional(CONF_ALLOWED_MESH_IDS, default=[]): cv.ensure_list(cv.int_),
             cv.Optional(CONF_ALLOWED_ADDRESSES, default=[]): cv.ensure_list(

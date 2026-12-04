@@ -6,6 +6,7 @@ This is a fork of [fsaris/EspHome-AwoX-BLE-mesh-hub](https://github.com/fsaris/E
 
 - **Commands** work differently, see [Command confirmation](#command-confirmation): shown at once, followed for a few seconds (`command_window`, `retry_delay`), newest wins, and a change made by remote control or app has priority.
 - **State** is not taken from reports marked offline, and offline members do not decide a group state.
+- **Like the AwoX app**: commands are written with response, 200 ms apart, with a 3 byte packet counter; reports are enabled after pairing; remotes and sensors are never connected to; `pairing_timeout` defaults to 5 s. The clock the app sends to the devices is not sent.
 - **Connections**: recovery after a failed connection attempt, back off from devices that can not be paired, and fixes in the handling of connection slots, also with several connections.
 - **Configuration** that silently did nothing is rejected or normalised.
 - **Development**: unit tests that run without hardware (`tests/unit/run.sh`), report decoding in a testable file, ESPHome 2026.11 or newer, CI pinned to one release.
@@ -356,7 +357,7 @@ sending again.
 
 A connection whose pairing does not answer within this time is disconnected. From `1s` to `10min`.
 
-###### _Default value: `10s`_
+###### _Default value: `5s`_
 
 
 #### `min_rssi` _(number - OPTIONAL)_
