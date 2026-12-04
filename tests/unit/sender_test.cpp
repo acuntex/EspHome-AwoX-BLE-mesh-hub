@@ -351,6 +351,22 @@ static void test_dimming_a_group_under_an_effect_stays_color() {
   CHECK(s.take(2000, any, p) && is(p, 0x8003, C_COLOR_BRIGHTNESS, bytes({60})));
 }
 
+static void test_the_configured_window_and_retry_delay_count() {
+  MeshSender s;
+  s.set_window(2000);
+  s.set_retry_delay(1000);
+  s.set_link_up(true);
+  Packet p;
+  s.take(0, any, p);
+  s.destination(1).report(white(true), 100);
+  s.destination(1).command(power(false), 1000);
+  CHECK(s.take(1000, any, p) && p.command == C_POWER);
+  s.tick(2000);
+  CHECK(s.take(2000, any, p) && p.command == C_POWER);
+  s.tick(3000);
+  CHECK(!s.destination(1).has_open_wishes());
+}
+
 static void test_status_of_all_first_after_connecting() {
   MeshSender s;
   Packet p;
@@ -435,6 +451,7 @@ void run_sender_tests() {
   test_a_group_packet_leaves_once_and_is_not_asked_for();
   test_dimming_a_color_group_alone_stays_color();
   test_dimming_a_group_under_an_effect_stays_color();
+  test_the_configured_window_and_retry_delay_count();
   test_status_of_all_first_after_connecting();
   test_after_a_link_gap_ask_before_sending();
   test_links_take_only_their_destinations();

@@ -591,17 +591,15 @@ bool MeshConnection::ready_to_send() {
 
 void MeshConnection::send(const Packet &packet) {
   this->last_send_command = esphome::millis();
-  this->write_command(packet.command, packet.data, packet.dest, false);
+  this->write_command(packet.command, packet.data, packet.dest);
 }
 
-bool MeshConnection::write_command(int command, const std::string &data, int dest, bool withResponse) {
+// Without response and without a result: nothing in the mesh confirms a command, reports do
+void MeshConnection::write_command(int command, const std::string &data, int dest) {
   ESP_LOGD(TAG, "[%u] [%s] [%u] write_command packet %02X => %s", this->get_conn_id(), this->address_str_, dest,
            command, string_as_hex_string(data).c_str());
   std::string packet = this->build_packet(dest, command, data);
-  // todo: withResponse
-  auto status = this->command_char->write_value((uint8_t *) packet.data(), packet.size());
-  // todo: check write return value
-  return status ? false : true;
+  this->command_char->write_value((uint8_t *) packet.data(), packet.size());
 }
 
 void MeshConnection::request_status() {

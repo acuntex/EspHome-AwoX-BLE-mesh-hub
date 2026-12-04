@@ -29,6 +29,8 @@ awox_mesh:
   mesh_password: test
   min_rssi: -85
   max_connections: 3
+  command_window: 6s
+  retry_delay: 2500ms
   allowed_mesh_ids: [1, 2, 3, 4, 5]
   allowed_mac_addresses:
     - A4:C1:38:8A:BA:11

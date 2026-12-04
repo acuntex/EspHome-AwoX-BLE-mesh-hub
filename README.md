@@ -4,14 +4,14 @@
 
 This is a fork of [fsaris/EspHome-AwoX-BLE-mesh-hub](https://github.com/fsaris/EspHome-AwoX-BLE-mesh-hub), which does the hard work. Use the branch `eglo-hub`; `main` follows the original. It differs from the original in these ways (state 2026-12-04 with the original at `d5a79fb`, tested with EGLO panels on an ESP32-S3):
 
-- **Commands** work differently, see [Command confirmation](#command-confirmation): shown at once, followed for a few seconds, newest wins, and a change made by remote control or app has priority.
+- **Commands** work differently, see [Command confirmation](#command-confirmation): shown at once, followed for a few seconds (`command_window`, `retry_delay`), newest wins, and a change made by remote control or app has priority.
 - **State** is not taken from reports marked offline, and offline members do not decide a group state.
 - **Connections**: recovery after a failed connection attempt, back off from devices that can not be paired, and fixes in the handling of connection slots, also with several connections.
 - **Configuration** that silently did nothing is rejected or normalised.
 - **Development**: unit tests that run without hardware (`tests/unit/run.sh`), report decoding in a testable file, ESPHome 2026.11 or newer, CI pinned to one release.
 - **Credentials tool**: more careful with passwords. The hosted page linked below is the original one; the changed one is in [`awoxh-mesh-credentials-tool`](awoxh-mesh-credentials-tool).
 
-Several fixes were found by reading the code and have not been seen failing on a device. Parts went into the original project as pull requests, among them the `online` sensor and the pairing timeout. The command path was rewritten, so this fork has moved away from the original there; effects and groups are still being reworked.
+Several fixes were found by reading the code and have not been seen failing on a device. Parts went into the original project as pull requests, among them the `online` sensor and the pairing timeout. The command path was rewritten, so this fork has moved away from the original there. The options `command_retries`, `command_retry_delay` and `command_max_age` of the original are rejected; groups are not confirmed.
 
 ```yaml
 external_components:
@@ -195,13 +195,13 @@ When 1 light in a group is `on` the group will be shown as `on`. If 1 light in t
 ### Command confirmation
 
 The mesh does not acknowledge commands, a device that is out of reach for a moment simply misses one. A command is
-shown at once. For up to 5 seconds the hub then follows it: if no status report arrives, the packet is sent again after
-3 seconds. After that Home Assistant shows what the device last reported.
+shown at once. For `command_window` (5 s) the hub then follows it: if no status report arrives, the packet is sent again
+after `retry_delay` (3 s). After that Home Assistant shows what the device last reported.
 
 - The newest command wins, an older value is never sent after it.
 - A report with a change the hub did not ask for means someone else acted (remote control, app): the hub gives up its
   command. If a report shows no change, the hub asks once more and does not send again.
-- Without a link the command waits within its 5 seconds. After a connection is back, the hub asks for the state first.
+- Without a link the command waits within that window. After a connection is back, the hub asks for the state first.
 - Effects are confirmed only by their on/off flag. Commands to groups are sent once and not confirmed.
 
 ### YAML options
@@ -334,10 +334,20 @@ In some situations the device that the hub connects to isn't able to reach the n
 ###### _Default value: 2_
 
 
-#### `command_retry_delay`, `command_retries`, `command_max_age`
+#### `command_window` _(time - OPTIONAL)_
 
-Without effect in this fork, see [Command confirmation](#command-confirmation). They are still accepted and will be
-rejected later.
+How long a command is followed, see [Command confirmation](#command-confirmation). After it nothing of the command is
+sent and the last reported state is shown. From `1s` to `60s`.
+
+###### _Default value: `5s`_
+
+
+#### `retry_delay` _(time - OPTIONAL)_
+
+How long to wait for a report before a packet is sent again, from `1s` to `60s`. Confirmations of up to 3.1 s have been
+measured, so a shorter time sends packets that were not lost. A value of `command_window` or more never sends again.
+
+###### _Default value: `3s`_
 
 
 #### `pairing_timeout` _(time - OPTIONAL)_
