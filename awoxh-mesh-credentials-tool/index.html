@@ -84,37 +84,44 @@
   async function post(e, form, url) {
     e.preventDefault();
     const element = document.getElementById('response');
-    element.innerText = 'Logging in...';
+    element.textContent = 'Logging in...';
     const data = new FormData(e.target);
+    let sessionToken;
 
-    const session = await getSession(url, data.get('user'), data.get('pass'));
+    try {
+      const session = await getSession(url, data.get('user'), data.get('pass'));
 
-    if (session.error) {
-      element.innerText = session.error;
-      return;
-    }
+      if (session.error) {
+        element.textContent = session.error;
+        return;
+      }
+      sessionToken = session.sessionToken;
 
-    element.innerText = 'Fetching mesh credentials...';
+      element.textContent = 'Fetching mesh credentials...';
 
-    const response = await getMeshCredentials(url, session.sessionToken, session.objectId);
+      const response = await getMeshCredentials(url, sessionToken, session.objectId);
 
-    if (response.error) {
-      element.innerText = response.error;
-      return;
-    }
+      if (response.error) {
+        element.textContent = response.error;
+        return;
+      }
 
-    let content = '';
-    response.results.forEach((credentials) => {
-      content += JSON.stringify({
+      // textContent: data from the server is shown, never interpreted as HTML
+      element.textContent = response.results.map((credentials) => JSON.stringify({
         'mesh_name': credentials.client_id,
         'mesh_password': credentials.access_token,
         'service': credentials.service,
-      }) + "\n";
-    });
-
-    element.innerHTML = '<pre>' + content + '</pre>';
-
-
+      })).join("\n");
+    } catch (error) {
+      element.textContent = 'Request failed: ' + error.message;
+    } finally {
+      if (sessionToken) {
+        fetch(url + '/parse/logout', {
+          method: 'POST',
+          headers: { ...headers, 'x-parse-session-token': sessionToken }
+        }).catch(() => {});
+      }
+    }
   }
 
   // Known products by product id. Keep in sync with "Known products" in the README.
@@ -135,7 +142,7 @@
     0x2A: { type: "RGB", name: "Keria SmartLIGHT Color Mesh 13W Globe", model: "KSMLm_c13g", manufacturer: "KERIA" },
     0x2B: { type: "RGB", name: "SmartLIGHT Color Mesh 13W Globe", model: "SMLm_c13g", manufacturer: "AwoX" },
     0x30: { type: "RGB", name: "EGLOPanel 30X120", model: "EPanel_120", manufacturer: "EGLO" },
-    0x32: { type: "RGB", name: "Spot 120", model: "EGLOSpot 120/w", manufacturer: "EGLO", icon: "mdis:wall-sconce-flat" },
+    0x32: { type: "RGB", name: "Spot 120", model: "EGLOSpot 120/w", manufacturer: "EGLO", icon: "mdi:wall-sconce-flat" },
     0x33: { type: "RGB", name: "Spot 170", model: "EGLOSpot 170/w", manufacturer: "EGLO", icon: "mdi:wall-sconce-flat" },
     0x34: { type: "RGB", name: "Spot 225", model: "EGLOSpot 225/w", manufacturer: "EGLO", icon: "mdi:wall-sconce-flat" },
     0x35: { type: "RGB", name: "Giron-C 17W", model: "EGLO 32589", manufacturer: "EGLO", icon: "mdi:wall-sconce-flat" },
@@ -352,7 +359,7 @@
 
       <p><strong>Using AwoX Smart CONTROL</strong></p>
 
-      <form onsubmit="post(event, this, 'https://l4hparse-prod.awox.cloud')">
+      <form method="post" onsubmit="post(event, this, 'https://l4hparse-prod.awox.cloud')">
         <div>
           Username: <input type="text" name="user">
         </div>
@@ -369,7 +376,7 @@
 
       <p><strong>Using AwoX HomeControl</strong></p>
 
-      <form onsubmit="post(event, this, 'https://l4hparse-hc-prod.awox.cloud')">
+      <form method="post" onsubmit="post(event, this, 'https://l4hparse-hc-prod.awox.cloud')">
         <div>
           Username: <input type="text" name="user">
         </div>
