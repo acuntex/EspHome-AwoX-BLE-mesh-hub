@@ -14,7 +14,7 @@ struct LinkView {
   std::vector<int> linked;  // sorted mesh ids
 };
 
-// Whether the slot `self` is the one to send to `dest`: a paired slot that has it linked goes first, without one any
+// Whether the slot `self` is the one to send to `dest`: a paired slot that has it linked goes first, without one any link takes it
 bool link_takes(const std::vector<LinkView> &links, size_t self, int dest);
 
 // Of two connections reaching the same devices the one to drop: 0 or 1, -1 when they share none
