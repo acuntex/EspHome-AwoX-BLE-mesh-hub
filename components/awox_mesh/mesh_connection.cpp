@@ -4,6 +4,7 @@
 #include <math.h>
 #include "mesh_connection.h"
 #include "awox_mesh.h"
+#include "mesh_rules.h"
 #include "helpers.h"
 #include "group.h"
 #include "aes/esp_aes.h"
@@ -64,8 +65,7 @@ void MeshConnection::set_address(uint64_t address) {
   if (this->found_device != nullptr && this->found_device->device.address_uint64() != address) {
     // A device that never got to pairing is left alone for a while, others get their turn
     if (address == 0 && !this->mesh_paired_) {
-      if (this->found_device->failures < 6)
-        this->found_device->failures++;
+      this->found_device->failures = one_more_failure(this->found_device->failures);
       this->found_device->failed_at = esphome::millis();
     }
     this->found_device->connected = false;
@@ -103,10 +103,13 @@ void MeshConnection::release_linked_mesh_ids(bool keep_shared) {
   // Mark the linked devices offline. After a lost link, another connection having a device linked is no proof that it
   // is still there, it may only not have heard that it is gone. With keep_shared the hub drops a working link itself,
   // which says nothing about the devices, so those still linked elsewhere stay online.
-  bool marked_offline = false;
+  std::vector<int> elsewhere;
   for (int mesh_id : this->linked_mesh_ids_) {
-    if (keep_shared && this->mesh_->linked_by_other_connection(mesh_id, this))
-      continue;
+    if (this->mesh_->linked_by_other_connection(mesh_id, this))
+      elsewhere.push_back(mesh_id);
+  }
+  bool marked_offline = false;
+  for (int mesh_id : devices_lost(this->linked_mesh_ids_, elsewhere, keep_shared)) {
     Device *device = this->mesh_->get_device(mesh_id);
     if (device != nullptr) {
       device->online = false;

@@ -1,0 +1,41 @@
+// Decisions about links, connecting and queries. No ESPHome or ESP-IDF headers, so tests/unit can build it.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace esphome {
+namespace awox_mesh {
+
+// What a connection slot has linked
+struct LinkView {
+  bool paired = false;
+  std::vector<int> linked;  // sorted mesh ids
+};
+
+// Whether the slot `self` is the one to send to `dest`: a paired slot that has it linked goes first, without one any
+bool link_takes(const std::vector<LinkView> &links, size_t self, int dest);
+
+// Of two connections reaching the same devices the one to drop: 0 or 1, -1 when they share none
+int overlapping_link_to_drop(const std::vector<int> &first, const std::vector<int> &second);
+
+// The devices that go offline with a released connection. With keep_shared the hub drops a working link itself, then
+// those linked elsewhere stay online.
+std::vector<int> devices_lost(const std::vector<int> &linked, const std::vector<int> &linked_elsewhere,
+                              bool keep_shared);
+
+// Connection attempts that never got to pairing, counted up to a limit
+uint8_t one_more_failure(uint8_t failures);
+
+// Whether a device may be tried again, `since_failure` in milliseconds
+bool may_connect_again(uint8_t failures, uint32_t since_failure, bool has_active_connection);
+
+// Whether product and groups of a device should be asked for again
+bool device_info_due(bool identified, bool groups_known, uint8_t requests, uint32_t requested_at, uint32_t now);
+
+// The devices whose open commands a group command replaces: the members, all when they are not known or for group 0
+std::vector<int> replaced_by_group_command(int group_id, const std::vector<int> &members, const std::vector<int> &all);
+
+}  // namespace awox_mesh
+}  // namespace esphome
