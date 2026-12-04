@@ -7,7 +7,7 @@ esphome:
   name: awox-ble-mesh-hub
   friendly_name: "AwoX BLE mesh hub"
   name_add_mac_suffix: false
-  min_version: 2026.10.1
+  min_version: 2026.11.0
 
 esp32:
   board: seeed_xiao_esp32s3
