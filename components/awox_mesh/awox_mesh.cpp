@@ -693,16 +693,11 @@ bool AwoxMesh::has_other_paired_link(const MeshConnection *exclude) {
   return false;
 }
 
-bool AwoxMesh::link_takes_(const MeshConnection *connection, int dest) {
+std::vector<LinkView> AwoxMesh::link_views_() {
   std::vector<LinkView> links;
-  size_t self = 0;
-  for (size_t i = 0; i < this->connections_.size(); i++) {
-    auto *other = this->connections_[i];
-    if (other == connection)
-      self = i;
-    links.push_back({other->is_paired_link(), other->get_linked_mesh_ids()});
-  }
-  return link_takes(links, self, dest);
+  for (auto *connection : this->connections_)
+    links.push_back({connection->is_paired_link(), connection->get_linked_mesh_ids()});
+  return links;
 }
 
 void AwoxMesh::send_next() {
@@ -716,11 +711,16 @@ void AwoxMesh::send_next() {
       this->refresh(this->mesh_devices_[i]);
   }
 
-  for (auto *connection : this->connections_) {
+  std::vector<LinkView> links;
+  for (size_t i = 0; i < this->connections_.size(); i++) {
+    auto *connection = this->connections_[i];
     if (!connection->ready_to_send())
       continue;
+    // Only when something may be sent, and once for all links
+    if (links.empty())
+      links = this->link_views_();
     Packet packet;
-    auto takes = [this, connection](int dest) { return this->link_takes_(connection, dest); };
+    auto takes = [&links, i](int dest) { return link_takes(links, i, dest); };
     if (this->sender_.take(esphome::millis(), takes, packet))
       connection->send(packet);
   }
