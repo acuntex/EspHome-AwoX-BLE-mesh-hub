@@ -21,6 +21,8 @@
 #include "mesh_destination.h"
 #include "mesh_entity.h"
 #include "mesh_connection.h"
+#include "group_state.h"
+#include "mesh_sender.h"
 #include "device.h"
 #include "group.h"
 
@@ -34,6 +36,9 @@ struct FoundDevice {
   uint32_t last_detected{0};
   esp32_ble_tracker::ESPBTDevice device;
   bool connected = false;
+  // Connection attempts in a row that never got to pairing
+  uint8_t failures = 0;
+  uint32_t failed_at = 0;
   int mesh_id{0};
 };
 
@@ -68,7 +73,17 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
 
   void set_rssi_for_devices_that_are_not_available();
 
-  void call_connection(int dest, std::function<void(MeshConnection *)> &&callback);
+  // One tick of the sender and one packet for each link that may send
+  void send_next();
+
+  bool link_takes(const MeshConnection *connection, int dest);
+
+  // Brings the shown values of a device up to date and publishes a change
+  void refresh(Device *device);
+
+  void apply_shown(Device *device);
+
+  void command_group(int dest, const Command &command);
 
   void disconnect_connections_with_overlapping_mesh_ids();
 
@@ -140,7 +155,6 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
     this->address_prefix = address_prefix;
   }
 
-  void set_command_max_age(uint32_t age) { this->command_max_age_ = age; }
   void set_pairing_timeout(uint32_t timeout) { this->pairing_timeout_ = timeout; }
 
   void set_min_rssi(int min_rssi) { this->minimum_rssi = min_rssi; }
@@ -165,20 +179,19 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   void publish_power_measurement(Device *device);
   void publish_connected();
 
-  void set_power(int dest, bool state);
-  void set_color(int dest, int red, int green, int blue);
-  void set_color_brightness(int dest, int brightness);
-  void set_white_brightness(int dest, int brightness);
-  void set_white_temperature(int dest, int temp);
-  void set_sequence(int dest, int sequence);
-  void set_candle_mode(int dest);
-  void set_sequence_fade_duration(int dest, int duration);
-  void set_sequence_color_duration(int dest, int duration);
+  // What an entity asks of its device or group
+  void command(int dest, const Command &command);
+  void on_online_report(Device *device, const ReportValues &values);
+  bool has_other_paired_link(const MeshConnection *exclude);
+  // False while the components are still being set up, nothing is a command then
+  bool started() const { return this->started_; }
+
 
  protected:
   const char *version_{"unknown"};
   std::vector<MeshConnection *> connections_{};
-  uint32_t command_max_age_{20000};
+  MeshSender sender_{};
+  bool started_{false};
   uint32_t pairing_timeout_{10000};
   std::vector<FoundDevice *> found_devices_{};
   std::vector<Device *> mesh_devices_{};
@@ -200,8 +213,6 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
 #endif
 
   void request_device_info(Device *device);
-  void request_status_update(int dest);
-
   void request_power_measurement(Device *device);
 };
 

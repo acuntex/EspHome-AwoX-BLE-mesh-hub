@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <vector>
 #include "esphome/core/hal.h"
+#include "mesh_report.h"
 
 namespace esphome {
 namespace awox_mesh {
@@ -28,27 +29,56 @@ class MeshDestination {
   unsigned char B = 0;
 
   bool online = false;
+  // Set once an online report delivered a real state
+  bool reported = false;
   // Product info received (devices) or device type known (groups)
   bool identified = false;
   // ESPHome entity configured for this device or group, nullptr when not in the YAML
   MeshEntity *entity = nullptr;
 
-  // Set when a command is sent to the mesh (from an API client, the web server or an automation).
-  // A group keeps the commanded state until its members report the same, so members that have
-  // not reported yet do not flip it back.
+  // Set once a command was given for it, from then on the shown state is kept up to date
+  bool commanded = false;
+  // The last online report. For a device the fields above are this with the open wishes on top.
+  ReportValues reported_values{};
+
+  // A group keeps a commanded state until its members report the same, so members that have not reported yet do not
+  // flip it back
   bool command_pending = false;
   uint32_t command_time = 0;
 
-  void command_sent() {
-    this->command_pending = true;
-    this->command_time = millis();
+  void set_shown(const ReportValues &values) {
+    this->state = values.state;
+    this->color_mode = values.color_mode;
+    this->sequence_mode = values.sequence_mode;
+    this->candle_mode = values.candle_mode;
+    this->white_brightness = values.white_brightness;
+    this->temperature = values.temperature;
+    this->color_brightness = values.color_brightness;
+    this->R = values.red;
+    this->G = values.green;
+    this->B = values.blue;
   }
 
-  virtual int dest();
-  virtual const char *type() const;
-  virtual bool can_publish_state();
-  virtual std::vector<Group *> get_groups() const;
-  virtual std::string state_as_string();
+  ReportValues shown_values() const {
+    ReportValues values;
+    values.state = this->state;
+    values.color_mode = this->color_mode;
+    values.sequence_mode = this->sequence_mode;
+    values.candle_mode = this->candle_mode;
+    values.white_brightness = this->white_brightness;
+    values.temperature = this->temperature;
+    values.color_brightness = this->color_brightness;
+    values.red = this->R;
+    values.green = this->G;
+    values.blue = this->B;
+    return values;
+  }
+
+  virtual int dest() = 0;
+  virtual const char *type() const = 0;
+  virtual bool can_publish_state() = 0;
+  virtual std::vector<Group *> get_groups() const = 0;
+  virtual std::string state_as_string() = 0;
 
   const MeshDestinationState state_as_char() {
     MeshDestinationState state = {};

@@ -52,12 +52,12 @@ std::string Device::state_as_string() {
     output += "#" + int_as_hex_string(this->R, this->G, this->B);
     output += " (";
     output += std::to_string(this->color_brightness);
-    output += " %%)";
+    output += " %)";
   } else {
     output += "temp: " + std::to_string(this->temperature);
     output += " (";
     output += std::to_string(this->white_brightness);
-    output += " %%)";
+    output += " %)";
   }
   output += this->online ? " ONLINE" : " OFFLINE!!";
 

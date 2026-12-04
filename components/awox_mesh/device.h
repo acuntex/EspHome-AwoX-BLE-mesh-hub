@@ -33,6 +33,9 @@ class Device : public MeshDestination {
   uint32_t last_online = 0;
 
   uint32_t device_info_requested = 0;
+  uint8_t info_requests = 0;
+  // Set by the group report, which can get lost like any other
+  bool groups_known = false;
 
   int dest() override { return this->mesh_id; };
 

@@ -14,14 +14,15 @@ namespace awox_mesh {
 static const char *const TAG = "awox.switch";
 
 void AwoxMeshSwitch::write_state(bool state) {
-  if (!this->synced_) {
-    ESP_LOGD(TAG, "[%d] State not reported by the mesh yet, not sending", this->dest_);
+  if (!this->mesh_->started())
     return;
-  }
-  this->destination_->state = state;
-  this->destination_->command_sent();
-  this->mesh_->set_power(this->dest_, state);
-  this->publish_state(state);
+  Command command;
+  command.has_power = true;
+  command.power = state;
+  this->synced_ = true;
+  // The mesh first: an automation on the published state may give a newer command
+  this->mesh_->command(this->dest_, command);
+  this->publish_state(this->destination_ != nullptr ? this->destination_->state : state);
 }
 
 void AwoxMeshSwitch::publish_mesh_state() {
