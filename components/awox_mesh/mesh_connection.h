@@ -100,7 +100,7 @@ class MeshConnection : public esp32_ble_client::BLEClientBase {
 
   void set_disconnect_callback(std::function<void()> &&f);
 
-  bool write_command(int command, const std::string &data, int dest = 0, bool withResponse = false);
+  void write_command(int command, const std::string &data, int dest = 0);
 
   void request_status();
 
