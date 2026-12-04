@@ -403,6 +403,10 @@ async def _register_entity(var: cg.MockObj, dest: int, entry: ConfigType) -> Non
             # since ESPHome 2026.12 add_effects() only exists with this define (esphome#23230)
             cg.add_define("USE_LIGHT_EFFECTS")
         entity = await light.new_light(entry, var, dest, DEVICE_TYPES[entry[CONF_TYPE]])
+        if entry[CONF_TYPE] == "RGB":
+            # The effects of the mesh are added from C++; since ESPHome 2026.12 only code generation that knows of
+            # effects compiles them in
+            cg.add_define("USE_LIGHT_EFFECTS")
     if (online_config := entry.get(CONF_ONLINE)) is not None:
         online = await binary_sensor.new_binary_sensor(online_config)
         cg.add(entity.set_online_sensor(online))
