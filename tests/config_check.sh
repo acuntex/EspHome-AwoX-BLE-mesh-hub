@@ -6,7 +6,7 @@ variant=config-check.yaml
 trap 'rm -f "$variant"' EXIT
 failed=0
 
-# $1: what the error must say, $2: line added under awox_mesh
+# $1: what the error message must say (not the option name alone, the printed config contains it too), $2: line added under awox_mesh
 rejects() {
   sed "s/^awox_mesh:\$/awox_mesh:\n  $2/" test-dim.yaml >"$variant"
   if output=$(esphome config "$variant" 2>&1); then
@@ -24,9 +24,9 @@ rejects "'command_retries' has been removed" "command_retries: 2"
 rejects "'command_retry_delay' has been removed" "command_retry_delay: 3s"
 rejects "'command_max_age' has been removed" "command_max_age: 20s"
 rejects "'device_info' has been removed" "device_info: []"
-rejects "command_window" "command_window: 61s"
-rejects "retry_delay" "retry_delay: 500ms"
-rejects "pairing_timeout" "pairing_timeout: 0s"
+rejects "value must be at most 60s" "command_window: 61s"
+rejects "value must be at least 1s" "retry_delay: 500ms"
+rejects "value must be at least 1s" "pairing_timeout: 0s"
 rejects "is not listed in 'allowed_mesh_ids'" "allowed_mesh_ids: [99]"
 [ "$failed" = 0 ] && echo "all config checks passed"
 exit "$failed"

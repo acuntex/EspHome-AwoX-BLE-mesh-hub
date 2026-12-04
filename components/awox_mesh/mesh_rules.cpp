@@ -3,10 +3,11 @@
 #include <algorithm>
 #include <iterator>
 
+#include "mesh_sender.h"
+
 namespace esphome {
 namespace awox_mesh {
 
-static constexpr int BROADCAST = 0xffff;
 static constexpr uint8_t MAX_FAILURES = 6;
 static constexpr uint32_t BACK_OFF_MS = 20000;
 static constexpr uint32_t BACK_OFF_ALONE_MS = 5000;
@@ -16,7 +17,7 @@ static constexpr uint8_t GROUP_INFO_REQUESTS = 5;
 static bool has(const std::vector<int> &ids, int id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); }
 
 bool link_takes(const std::vector<LinkView> &links, size_t self, int dest) {
-  if (dest == BROADCAST)
+  if (dest == BROADCAST_DESTINATION)
     return true;
   bool linked_elsewhere = false;
   for (size_t i = 0; i < links.size(); i++) {
