@@ -74,10 +74,9 @@ CONF_ADDRESS_PREFIX = "address_prefix"
 CONF_MIN_RSSI = "min_rssi"
 CONF_CONNECTIONS = "connections"
 CONF_MAX_CONNECTIONS = "max_connections"
-CONF_COMMAND_RETRIES = "command_retries"
-CONF_COMMAND_RETRY_DELAY = "command_retry_delay"
+CONF_COMMAND_WINDOW = "command_window"
+CONF_RETRY_DELAY = "retry_delay"
 CONF_PAIRING_TIMEOUT = "pairing_timeout"
-CONF_COMMAND_MAX_AGE = "command_max_age"
 CONF_DEVICE_INFO = "device_info"
 CONF_ALLOWED_MESH_IDS = "allowed_mesh_ids"
 CONF_ALLOWED_ADDRESSES = "allowed_mac_addresses"
@@ -288,7 +287,19 @@ def _validate_unique(key: str):
     return validator
 
 
-# Too short would drop every link or command, too long does not fit the milliseconds in 32 bits
+# Options of the earlier command path, with what to use instead
+_REMOVED_COMMAND_OPTIONS = {
+    "command_retries": "a command is sent again every 'retry_delay' until 'command_window' ends",
+    "command_retry_delay": "use 'retry_delay'",
+    "command_max_age": "use 'command_window', after it nothing of a command is sent",
+}
+
+_COMMAND_TIMING = cv.All(
+    cv.positive_time_period_milliseconds,
+    cv.Range(min=cv.TimePeriod(seconds=1), max=cv.TimePeriod(seconds=60)),
+)
+
+# Too short would drop every link, too long does not fit the milliseconds in 32 bits
 _TIMING = cv.All(
     cv.positive_time_period_milliseconds,
     cv.Range(min=cv.TimePeriod(seconds=1), max=cv.TimePeriod(minutes=10)),
@@ -313,9 +324,12 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_MAX_CONNECTIONS, default=2): cv.int_range(
                 min=1, max=MAX_CONNECTIONS
             ),
-            cv.Optional(CONF_COMMAND_RETRY_DELAY, default="3s"): _TIMING,
-            cv.Optional(CONF_COMMAND_RETRIES, default=2): cv.int_range(min=0, max=10),
-            cv.Optional(CONF_COMMAND_MAX_AGE, default="20s"): _TIMING,
+            cv.Optional(CONF_COMMAND_WINDOW, default="5s"): _COMMAND_TIMING,
+            cv.Optional(CONF_RETRY_DELAY, default="3s"): _COMMAND_TIMING,
+            **{
+                cv.Optional(key): cv.invalid(f"'{key}' has been removed: {instead}")
+                for key, instead in _REMOVED_COMMAND_OPTIONS.items()
+            },
             cv.Optional(CONF_PAIRING_TIMEOUT, default="10s"): _TIMING,
             cv.Optional(CONF_MIN_RSSI): cv.int_range(min=-100, max=-10),
             cv.Optional(CONF_ALLOWED_MESH_IDS, default=[]): cv.ensure_list(cv.int_),
@@ -443,6 +457,8 @@ async def to_code(config: ConfigType) -> None:
     cg.add(var.set_mesh_name(config[CONF_MESH_NAME]))
     cg.add(var.set_mesh_password(config[CONF_MESH_PASSWORD]))
     cg.add(var.set_pairing_timeout(config[CONF_PAIRING_TIMEOUT]))
+    cg.add(var.set_command_window(config[CONF_COMMAND_WINDOW]))
+    cg.add(var.set_retry_delay(config[CONF_RETRY_DELAY]))
 
     for mesh_id in config[CONF_ALLOWED_MESH_IDS]:
         cg.add(var.add_allowed_mesh_id(mesh_id))

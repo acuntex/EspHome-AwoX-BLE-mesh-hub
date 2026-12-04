@@ -156,6 +156,8 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   }
 
   void set_pairing_timeout(uint32_t timeout) { this->pairing_timeout_ = timeout; }
+  void set_command_window(uint32_t window) { this->sender_.set_window(window); }
+  void set_retry_delay(uint32_t delay) { this->sender_.set_retry_delay(delay); }
 
   void set_min_rssi(int min_rssi) { this->minimum_rssi = min_rssi; }
 

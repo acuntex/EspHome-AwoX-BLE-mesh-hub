@@ -39,6 +39,10 @@ class MeshSender {
  public:
   explicit MeshSender(IntentSettings settings = {}) : settings_(settings) {}
 
+  // Before the first destination is used
+  void set_window(uint32_t window_ms) { this->settings_.window_ms = window_ms; }
+  void set_retry_delay(uint32_t delay_ms) { this->settings_.retry_delay_ms = delay_ms; }
+
   // Where commands go to, reports come in and the shown state is read from. Created on first use.
   DestinationIntent &destination(int dest);
 
