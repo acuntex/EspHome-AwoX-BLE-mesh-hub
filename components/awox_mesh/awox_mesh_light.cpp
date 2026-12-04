@@ -43,9 +43,12 @@ light::LightTraits AwoxMeshLight::get_traits() {
 
 void AwoxMeshLight::setup_state(light::LightState *state) {
   this->state_ = state;
+  // Only defined with an RGB light, see __init__.py; without one there is no effect to add
+#ifdef USE_LIGHT_EFFECTS
   if (this->has_color_()) {
     state->add_effects(this->effects_, std::size(this->effects_));
   }
+#endif
 }
 
 EntityValues AwoxMeshLight::entity_values_(const light::LightColorValues &values, uint32_t effect) const {
