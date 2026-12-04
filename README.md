@@ -345,7 +345,8 @@ sent and the last reported state is shown. From `1s` to `60s`.
 #### `retry_delay` _(time - OPTIONAL)_
 
 How long to wait for a report before a packet is sent again, from `1s` to `60s`. Confirmations of up to 3.1 s have been
-measured, so a shorter time sends packets that were not lost. With `command_window` or more, silence never leads to
+measured: the default accepts that a rare
+confirmation comes after a resend, a shorter time makes that common. With `command_window` or more, silence never leads to
 sending again.
 
 ###### _Default value: `3s`_
