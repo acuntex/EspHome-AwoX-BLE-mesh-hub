@@ -1,0 +1,194 @@
+#include "mesh_sender.h"
+
+#include "mesh_commands.h"
+
+namespace esphome {
+namespace awox_mesh {
+
+static bool is_effect(Look look) { return look == Look::COLOR_LOOP || look == Look::CANDLE; }
+
+// The packet that brings a destination to its wished value
+static Packet wish_packet(int dest, const DestinationIntent &intent, Action action) {
+  const IntentValues values = intent.shown();
+  Packet packet;
+  packet.dest = dest;
+  if (action == Action::SEND_POWER) {
+    packet.command = C_POWER;
+    packet.data = {static_cast<char>(values.power), 0, 0};
+  } else if (action == Action::SEND_BRIGHTNESS) {
+    packet.command = intent.brightness_is_color() ? C_COLOR_BRIGHTNESS : C_WHITE_BRIGHTNESS;
+    packet.data = {static_cast<char>(values.brightness)};
+  } else if (values.look.kind == Look::WHITE) {
+    packet.command = C_WHITE_TEMPERATURE;
+    packet.data = {static_cast<char>(values.look.temperature)};
+  } else if (values.look.kind == Look::COLOR) {
+    packet.command = C_COLOR;
+    packet.data = {0x04, static_cast<char>(values.look.red), static_cast<char>(values.look.green),
+                   static_cast<char>(values.look.blue)};
+  } else {
+    packet.command = values.look.kind == Look::CANDLE ? C_CANDLE_MODE : C_SEQUENCE;
+    packet.data = {0};
+  }
+  return packet;
+}
+
+static Packet request_packet(int dest, Request kind, uint8_t argument) {
+  Packet packet;
+  packet.dest = dest;
+  switch (kind) {
+    case Request::STATUS:
+      packet.command = C_REQUEST_STATUS;
+      packet.data = {0x10};
+      break;
+    case Request::DEVICE_INFO:
+      packet.command = COMMAND_DEVICE_INFO_QUERY;
+      packet.data = {0x10, 0x00};
+      break;
+    case Request::GROUPS:
+      packet.command = COMMAND_GROUP_ID_QUERY;
+      packet.data = {0x0A, 0x01};
+      break;
+    case Request::POWER_MEASUREMENT:
+      packet.command = COMMAND_DEVICE_INFO_QUERY;
+      packet.data = {0x10, 0x13};
+      break;
+    case Request::DEVICE_VERSION:
+      packet.command = COMMAND_DEVICE_INFO_QUERY;
+      packet.data = {0x10, 0x02};
+      break;
+    case Request::FADE_DURATION:
+      packet.command = C_SEQUENCE_FADE_DURATION;
+      packet.data = {static_cast<char>(argument)};
+      break;
+    case Request::COLOR_DURATION:
+      packet.command = C_SEQUENCE_COLOR_DURATION;
+      packet.data = {static_cast<char>(argument)};
+      break;
+  }
+  return packet;
+}
+
+DestinationIntent &MeshSender::destination(int dest) {
+  auto found = this->destinations_.find(dest);
+  if (found != this->destinations_.end())
+    return found->second;
+  IntentSettings settings = this->settings_;
+  // A group never reports
+  settings.once = dest >= GROUP_DESTINATION && dest != BROADCAST_DESTINATION;
+  DestinationIntent &intent = this->destinations_.emplace(dest, DestinationIntent(settings)).first->second;
+  if (!this->link_up_)
+    intent.link_lost();
+  return intent;
+}
+
+void MeshSender::request(int dest, Request kind, uint8_t argument) {
+  for (Pending &pending : this->requests_) {
+    if (pending.dest == dest && pending.kind == kind) {
+      pending.argument = argument;
+      return;
+    }
+  }
+  this->requests_.push_back({dest, kind, argument});
+}
+
+void MeshSender::set_link_up(bool up) {
+  if (up == this->link_up_)
+    return;
+  this->link_up_ = up;
+  this->ask_all_ = up;
+  if (!up) {
+    for (auto &entry : this->destinations_)
+      entry.second.link_lost();
+  }
+}
+
+void MeshSender::tick(uint32_t now) {
+  for (auto &entry : this->destinations_)
+    entry.second.tick(now, this->link_up_);
+}
+
+// A status request that left answers every question the destination has
+void MeshSender::status_sent_(int dest, uint32_t now) {
+  for (auto &entry : this->destinations_) {
+    if (dest == BROADCAST_DESTINATION || entry.first == dest)
+      entry.second.sent(Action::REQUEST_STATUS, now);
+  }
+  for (auto it = this->requests_.begin(); it != this->requests_.end();) {
+    const bool answered = it->kind == Request::STATUS && (dest == BROADCAST_DESTINATION || it->dest == dest);
+    it = answered ? this->requests_.erase(it) : it + 1;
+  }
+}
+
+bool MeshSender::take_wish_(Pass pass, uint32_t now, const std::function<bool(int)> &can_take, Packet &packet) {
+  auto it = this->destinations_.upper_bound(this->last_served_);
+  for (size_t i = 0; i < this->destinations_.size(); i++, ++it) {
+    if (it == this->destinations_.end())
+      it = this->destinations_.begin();
+    const int dest = it->first;
+    DestinationIntent &intent = it->second;
+    const Action action = intent.next(now);
+    if (action == Action::NONE || !can_take(dest))
+      continue;
+    // A question that wishes wait for is as urgent as they are
+    const Pass belongs = action != Action::REQUEST_STATUS ? (intent.first_send(action) ? Pass::FIRST_SEND : Pass::RESEND)
+                         : intent.asks_before_sending()   ? Pass::FIRST_SEND
+                                                          : Pass::ASK;
+    if (belongs != pass)
+      continue;
+    this->last_served_ = dest;
+    if (action == Action::REQUEST_STATUS) {
+      packet = request_packet(dest, Request::STATUS, 0);
+      this->status_sent_(dest, now);
+      return true;
+    }
+    // The settings of an effect go before the effect itself
+    if (action == Action::SEND_LOOK && is_effect(intent.shown().look.kind)) {
+      for (auto pending = this->requests_.begin(); pending != this->requests_.end(); ++pending) {
+        if (pending->dest == dest &&
+            (pending->kind == Request::FADE_DURATION || pending->kind == Request::COLOR_DURATION)) {
+          // The effect is still this destination's turn
+          this->last_served_ = dest - 1;
+          this->take_request_(pending, now, packet);
+          return true;
+        }
+      }
+    }
+    packet = wish_packet(dest, intent, action);
+    intent.sent(action, now);
+    return true;
+  }
+  return false;
+}
+
+void MeshSender::take_request_(std::deque<Pending>::iterator pending, uint32_t now, Packet &packet) {
+  const Pending taken = *pending;
+  this->requests_.erase(pending);
+  packet = request_packet(taken.dest, taken.kind, taken.argument);
+  if (taken.kind == Request::STATUS)
+    this->status_sent_(taken.dest, now);
+}
+
+bool MeshSender::take(uint32_t now, const std::function<bool(int)> &can_take, Packet &packet) {
+  if (!this->link_up_)
+    return false;
+  if (this->ask_all_ && can_take(BROADCAST_DESTINATION)) {
+    this->ask_all_ = false;
+    packet = request_packet(BROADCAST_DESTINATION, Request::STATUS, 0);
+    this->status_sent_(BROADCAST_DESTINATION, now);
+    return true;
+  }
+  for (Pass pass : {Pass::FIRST_SEND, Pass::RESEND, Pass::ASK}) {
+    if (this->take_wish_(pass, now, can_take, packet))
+      return true;
+  }
+  for (auto pending = this->requests_.begin(); pending != this->requests_.end(); ++pending) {
+    if (can_take(pending->dest)) {
+      this->take_request_(pending, now, packet);
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace awox_mesh
+}  // namespace esphome
