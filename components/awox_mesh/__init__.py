@@ -4,6 +4,7 @@ import subprocess
 import esphome.codegen as cg
 from esphome.components import (
     binary_sensor,
+    esp32_ble,
     esp32_ble_client,
     esp32_ble_tracker,
     light,
@@ -44,7 +45,7 @@ from esphome.core.config import FRIENDLY_NAME_MAX_LEN, Area, Device
 import esphome.final_validate as fv
 from esphome.types import ConfigType
 
-# Sub-device relation added in ESPHome 2026.11; older versions ignore the key
+# Sub-device relation, added in ESPHome 2026.11
 CONF_RELATION = "relation"
 DEVICE_RELATION_VIA = "via"
 
@@ -73,6 +74,8 @@ CONF_ADDRESS_PREFIX = "address_prefix"
 CONF_MIN_RSSI = "min_rssi"
 CONF_CONNECTIONS = "connections"
 CONF_MAX_CONNECTIONS = "max_connections"
+CONF_COMMAND_RETRIES = "command_retries"
+CONF_COMMAND_RETRY_DELAY = "command_retry_delay"
 CONF_PAIRING_TIMEOUT = "pairing_timeout"
 CONF_COMMAND_MAX_AGE = "command_max_age"
 CONF_DEVICE_INFO = "device_info"
@@ -121,7 +124,19 @@ def validate_connections(config: ConfigType) -> ConfigType:
     conf[CONF_CONNECTIONS] = [
         CONNECTION_SCHEMA({}) for _ in range(config[CONF_MAX_CONNECTIONS])
     ]
+    # Count against the BLE connection slots, shared with ble_client and bluetooth_proxy
+    esp32_ble.consume_connection_slots(config[CONF_MAX_CONNECTIONS], "awox_mesh")(conf)
     return conf
+
+
+def validate_allowed_mesh_ids(config: ConfigType) -> ConfigType:
+    allowed = config[CONF_ALLOWED_MESH_IDS]
+    for entry in config[CONF_DEVICES]:
+        if allowed and entry[CONF_MESH_ID] not in allowed:
+            raise cv.Invalid(
+                f"mesh_id {entry[CONF_MESH_ID]} is not listed in '{CONF_ALLOWED_MESH_IDS}' and would never work"
+            )
+    return config
 
 
 # Optional per device: on while the mesh reports the device as reachable
@@ -287,16 +302,19 @@ CONFIG_SCHEMA = cv.All(
             cv.GenerateID(): cv.declare_id(Awox),
             cv.Required(CONF_MESH_NAME): cv.All(
                 cv.string_strict,
-                cv.Length(max=8),
+                cv.ByteLength(max=8),
             ),
             cv.Required(CONF_MESH_PASSWORD): cv.All(
                 cv.string_strict,
-                cv.Length(max=8),
+                cv.ByteLength(max=8),
             ),
-            cv.Optional(CONF_ADDRESS_PREFIX): cv.string_strict,
+            # MAC addresses are compared in upper case
+            cv.Optional(CONF_ADDRESS_PREFIX): cv.All(cv.string_strict, lambda value: value.upper()),
             cv.Optional(CONF_MAX_CONNECTIONS, default=2): cv.int_range(
                 min=1, max=MAX_CONNECTIONS
             ),
+            cv.Optional(CONF_COMMAND_RETRY_DELAY, default="3s"): _TIMING,
+            cv.Optional(CONF_COMMAND_RETRIES, default=2): cv.int_range(min=0, max=10),
             cv.Optional(CONF_COMMAND_MAX_AGE, default="20s"): _TIMING,
             cv.Optional(CONF_PAIRING_TIMEOUT, default="10s"): _TIMING,
             cv.Optional(CONF_MIN_RSSI): cv.int_range(min=-100, max=-10),
@@ -341,7 +359,8 @@ CONFIG_SCHEMA = cv.All(
     .extend(esp32_ble_tracker.ESP_BLE_DEVICE_SCHEMA)
     .extend(cv.COMPONENT_SCHEMA),
     validate_connections,
-    cv.require_esphome_version(2026, 10, 1),
+    validate_allowed_mesh_ids,
+    cv.require_esphome_version(2026, 11, 0),
 )
 
 
@@ -424,7 +443,6 @@ async def to_code(config: ConfigType) -> None:
     cg.add(var.set_mesh_name(config[CONF_MESH_NAME]))
     cg.add(var.set_mesh_password(config[CONF_MESH_PASSWORD]))
     cg.add(var.set_pairing_timeout(config[CONF_PAIRING_TIMEOUT]))
-    cg.add(var.set_command_max_age(config[CONF_COMMAND_MAX_AGE]))
 
     for mesh_id in config[CONF_ALLOWED_MESH_IDS]:
         cg.add(var.add_allowed_mesh_id(mesh_id))
