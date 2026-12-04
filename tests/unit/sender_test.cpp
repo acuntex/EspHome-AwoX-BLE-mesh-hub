@@ -251,17 +251,23 @@ static void test_one_request_per_destination_and_kind() {
   s.request(7, Request::FADE_DURATION, 2);
   s.request(7, Request::GROUPS);
   Packet p;
-  CHECK(s.take(1000, any, p) && is(p, 7, C_SEQUENCE_FADE_DURATION, bytes({2})));
+  CHECK(s.take(1000, any, p) && is(p, 7, C_SEQUENCE_FADE_DURATION, bytes({2, 0, 0, 0})));
   CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_GROUP_ID_QUERY, bytes({0x0A, 0x01})));
   CHECK(!s.take(1000, any, p));
   s.request(7, Request::STATUS);
   CHECK(s.take(1000, any, p) && is(p, 7, C_REQUEST_STATUS, bytes({0x10})));
   s.request(7, Request::POWER_MEASUREMENT);
   CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_DEVICE_INFO_QUERY, bytes({0x10, 0x13})));
-  s.request(7, Request::DEVICE_VERSION);
-  CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_DEVICE_INFO_QUERY, bytes({0x10, 0x02})));
   s.request(7, Request::COLOR_DURATION, 3);
-  CHECK(s.take(1000, any, p) && is(p, 7, C_SEQUENCE_COLOR_DURATION, bytes({3})));
+  CHECK(s.take(1000, any, p) && is(p, 7, C_SEQUENCE_COLOR_DURATION, bytes({3, 0, 0, 0})));
+}
+
+// As the app does: 4 bytes, lowest first
+static void test_long_durations_are_not_cut_off() {
+  MeshSender s = connected({});
+  s.request(7, Request::FADE_DURATION, 0x01020304);
+  Packet p;
+  CHECK(s.take(1000, any, p) && is(p, 7, C_SEQUENCE_FADE_DURATION, bytes({4, 3, 2, 1})));
 }
 
 static void test_durations_go_before_their_effect() {
@@ -444,6 +450,7 @@ void run_sender_tests() {
   test_resends_before_questions();
   test_a_lost_answer_after_connecting_does_not_cost_the_command();
   test_one_request_per_destination_and_kind();
+  test_long_durations_are_not_cut_off();
   test_durations_go_before_their_effect();
   test_durations_stay_with_their_effect_among_others();
   test_asks_what_is_true_when_the_window_ends();

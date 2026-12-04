@@ -249,6 +249,12 @@ bool MeshConnection::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
 
           ESP_LOGD(TAG, "[%u] [%s] session key generated", this->get_conn_id(), this->address_str_);
 
+          // As the app does after pairing: one byte to the status characteristic makes the node send its reports
+          {
+            uint8_t enable = 0x01;
+            this->notification_char->write_value(&enable, sizeof(enable), ESP_GATT_WRITE_TYPE_RSP);
+          }
+
           // The mesh asks for the status when the first link comes up, a further one has to ask itself
           this->status_wanted_ = this->mesh_->has_other_paired_link(this);
 
@@ -310,7 +316,7 @@ void MeshConnection::setup_connection() {
   this->random_key = std::string((char *) key, 8);
   std::string enc_data = this->key_encrypt(this->random_key);
   std::string packet = '\x0c' + this->random_key + enc_data.substr(0, 8);
-  this->pair_char->write_value((uint8_t *) packet.data(), packet.size());
+  this->pair_char->write_value((uint8_t *) packet.data(), packet.size(), ESP_GATT_WRITE_TYPE_RSP);
 
   esp_err_t status = esp_ble_gattc_read_char(this->get_gattc_if(), this->get_conn_id(), this->pair_char->handle,
                                              ESP_GATT_AUTH_REQ_NONE);
@@ -331,10 +337,6 @@ void MeshConnection::setup_connection() {
     this->disconnect();
     return;
   }
-
-  ESP_LOGD(TAG, "Enable notifications");
-  uint16_t notify_en = 1;
-  this->notification_char->write_value((uint8_t *) &notify_en, sizeof(notify_en));
 
   // todo; set connection state and trigger mesh to publish this
   this->mesh_->publish_connected();
@@ -554,21 +556,23 @@ void MeshConnection::clear_linked_mesh_ids() { this->linked_mesh_ids_.clear(); }
 
 std::string MeshConnection::build_packet(int dest, int command, const std::string &data) {
   /* Telink mesh packets take the following form:
- bytes 0-1   : packet counter
- bytes 2-4   : not used (=0)
+ bytes 0-2   : packet counter
+ bytes 3-4   : check bytes, set by encrypt_packet()
  bytes 5-6   : mesh ID
  bytes 7     : command code
  bytes 8-9   : vendor code
  bytes 10-20 : command data
 
 All multi-byte elements are in little-endian form.
-Packet counter runs between 1 and 0xffff.
+Packet counter runs between 1 and 0xffffff, as in the app.
 */
   ESP_LOGV(TAG, "command: %d, data: %s, dest: %d", command, string_as_hex_string(data).c_str(), dest);
   std::string packet;
   packet.resize(20, 0);
   packet[0] = this->packet_count & 0xff;
-  packet[1] = (this->packet_count++ >> 8) & 0xff;
+  packet[1] = (this->packet_count >> 8) & 0xff;
+  packet[2] = (this->packet_count >> 16) & 0xff;
+  this->packet_count = next_sequence(this->packet_count);
   packet[5] = dest & 0xff;
   packet[6] = (dest >> 8) & 0xff;
   packet[7] = command & 0xff;
@@ -582,9 +586,6 @@ Packet counter runs between 1 and 0xffff.
 
   std::string enc_packet = this->encrypt_packet(packet);
 
-  if (this->packet_count > 0xffff)
-    this->packet_count = 1;
-
   return enc_packet;
 }
 
@@ -597,12 +598,12 @@ void MeshConnection::send(const Packet &packet) {
   this->write_command(packet.command, packet.data, packet.dest);
 }
 
-// Without response and without a result: nothing in the mesh confirms a command, reports do
+// With response, as the app writes. It only says that the connected node got the packet, the mesh confirms nothing.
 void MeshConnection::write_command(int command, const std::string &data, int dest) {
   ESP_LOGD(TAG, "[%u] [%s] [%u] write_command packet %02X => %s", this->get_conn_id(), this->address_str_, dest,
            command, string_as_hex_string(data).c_str());
   std::string packet = this->build_packet(dest, command, data);
-  this->command_char->write_value((uint8_t *) packet.data(), packet.size());
+  this->command_char->write_value((uint8_t *) packet.data(), packet.size(), ESP_GATT_WRITE_TYPE_RSP);
 }
 
 void MeshConnection::request_status() {

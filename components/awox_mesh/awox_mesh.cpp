@@ -89,6 +89,15 @@ bool AwoxMesh::parse_device(const esp32_ble_tracker::ESPBTDevice &device) {
     return false;
   }
 
+  const auto company = esp32_ble_tracker::ESPBTUUID::from_uint16(0x0160);
+  for (const auto &manufacturer_data : device.get_manufacturer_datas()) {
+    if (manufacturer_data.uuid == company &&
+        !may_be_entry(manufacturer_data.data.data(), manufacturer_data.data.size())) {
+      ESP_LOGV(TAG, "Skipped device %s: a remote or sensor is not connected to", addr_str);
+      return false;
+    }
+  }
+
   add_to_found_devices(device);
 
   ESP_LOGV(TAG, "Found Awox device %s - %s. RSSI: %d dB (total devices: %d)", device.get_name().c_str(), addr_str,
@@ -803,7 +812,6 @@ void AwoxMesh::request_device_info(Device *device) {
     device->info_requests++;
   this->sender_.request(device->mesh_id, Request::DEVICE_INFO);
   this->sender_.request(device->mesh_id, Request::GROUPS);
-  // this->sender_.request(device->mesh_id, Request::DEVICE_VERSION);
 }
 
 void AwoxMesh::request_power_measurement(Device *device) {
