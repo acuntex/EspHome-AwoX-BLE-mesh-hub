@@ -64,6 +64,10 @@ jobs:
       - name: Validate config
         run: esphome config tests/${{ matrix.config }}.yaml
 
+      - name: Rejected settings
+        if: matrix.config == 'test-dim'
+        run: tests/config_check.sh
+
       - name: Compile
         run: |
           # Leave the variable unset for the normal jobs: "1" would force the precompiled header on
