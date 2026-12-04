@@ -1,5 +1,32 @@
 # ESPHome component: AwoX BLE mesh hub
 
+## About this fork
+
+This is a fork of [fsaris/EspHome-AwoX-BLE-mesh-hub](https://github.com/fsaris/EspHome-AwoX-BLE-mesh-hub), which does the hard work. Use the branch `eglo-hub`; `main` follows the original. It differs from the original in these ways (state 2026-12-04 with the original at `d5a79fb`, tested with EGLO panels on an ESP32-S3):
+
+- **Commands** work differently, see [Command confirmation](#command-confirmation): shown at once, followed for a few seconds, newest wins, and a change made by remote control or app has priority.
+- **State** is not taken from reports marked offline, and offline members do not decide a group state.
+- **Connections**: recovery after a failed connection attempt, back off from devices that can not be paired, and fixes in the handling of connection slots, also with several connections.
+- **Configuration** that silently did nothing is rejected or normalised.
+- **Development**: unit tests that run without hardware (`tests/unit/run.sh`), report decoding in a testable file, ESPHome 2026.11 or newer, CI pinned to one release.
+- **Credentials tool**: more careful with passwords. The hosted page linked below is the original one; the changed one is in [`awoxh-mesh-credentials-tool`](awoxh-mesh-credentials-tool).
+
+Several fixes were found by reading the code and have not been seen failing on a device. Parts went into the original project as pull requests, among them the `online` sensor and the pairing timeout. The command path was rewritten, so this fork has moved away from the original there; effects and groups are still being reworked.
+
+```yaml
+external_components:
+  - source:
+      type: git
+      url: https://github.com/acuntex/EspHome-AwoX-BLE-mesh-hub
+      ref: eglo-hub
+```
+
+---
+
+**The README of the original project follows**, with this fork's options added where they belong.
+
+---
+
 A ESPhome component (https://esphome.io/components/external_components.html#git) to create a hub for your AwoX BLE mesh devices. The devices are made available to Home Assistant through the native ESPHome API.
 
 You will need your mesh credentials, easiest way to find/get these is to use [this form](https://fsaris.github.io/EspHome-AwoX-BLE-mesh-hub/awoxh-mesh-credentials-tool/) to read them from your AwoX Cloud account.
@@ -56,7 +83,7 @@ The `type` in these entries is empty: fill it in before you flash again, ESPHome
 | `0x2A` | `RGB` | Keria SmartLIGHT Color Mesh 13W Globe | KSMLm_c13g | KERIA |  |
 | `0x2B` | `RGB` | SmartLIGHT Color Mesh 13W Globe | SMLm_c13g | AwoX |  |
 | `0x30` | `RGB` | EGLOPanel 30X120 | EPanel_120 | EGLO |  |
-| `0x32` | `RGB` | Spot 120 | EGLOSpot 120/w | EGLO | `mdis:wall-sconce-flat` |
+| `0x32` | `RGB` | Spot 120 | EGLOSpot 120/w | EGLO | `mdi:wall-sconce-flat` |
 | `0x33` | `RGB` | Spot 170 | EGLOSpot 170/w | EGLO | `mdi:wall-sconce-flat` |
 | `0x34` | `RGB` | Spot 225 | EGLOSpot 225/w | EGLO | `mdi:wall-sconce-flat` |
 | `0x35` | `RGB` | Giron-C 17W | EGLO 32589 | EGLO | `mdi:wall-sconce-flat` |
@@ -164,6 +191,18 @@ Is your product missing? Please open an issue with the product id, the model and
 The groups (called zone in AwoxHomeControl) are configured like devices, under [`groups`](#groups-list-optional). Groups that are found in the mesh but not configured are also written to the log, with the group id as name (example: `Group 3`).
 
 When 1 light in a group is `on` the group will be shown as `on`. If 1 light in the group is `online` the group will be shown `online`.
+
+### Command confirmation
+
+The mesh does not acknowledge commands, a device that is out of reach for a moment simply misses one. A command is
+shown at once. For up to 5 seconds the hub then follows it: if no status report arrives, the packet is sent again after
+3 seconds. After that Home Assistant shows what the device last reported.
+
+- The newest command wins, an older value is never sent after it.
+- A report with a change the hub did not ask for means someone else acted (remote control, app): the hub gives up its
+  command. If a report shows no change, the hub asks once more and does not send again.
+- Without a link the command waits within its 5 seconds. After a connection is back, the hub asks for the state first.
+- Effects are confirmed only by their on/off flag. Commands to groups are sent once and not confirmed.
 
 ### YAML options
 
@@ -295,11 +334,10 @@ In some situations the device that the hub connects to isn't able to reach the n
 ###### _Default value: 2_
 
 
-#### `command_max_age` _(time - OPTIONAL)_
+#### `command_retry_delay`, `command_retries`, `command_max_age`
 
-A command that could not be sent within this time, for example because the connection was lost, is discarded instead of delivered late. From `1s` to `10min`.
-
-###### _Default value: `20s`_
+Without effect in this fork, see [Command confirmation](#command-confirmation). They are still accepted and will be
+rejected later.
 
 
 #### `pairing_timeout` _(time - OPTIONAL)_
@@ -325,7 +363,7 @@ The device will scan for available BLE devices and will use this prefix to filte
 
 #### `allowed_mac_addresses` _(list of MAC addresses - OPTIONAL)_
 
-Instead of the `address_prefix` option you can configure a list of mac addresses that the hub is allowed to connect to. This enables you to exclude some devices that are often offline or to create multiple "mesh" networks when combined with the `allowed_mesh_ids` option.
+In addition to the `address_prefix` filter you can configure a list of mac addresses that the hub is allowed to connect to. This enables you to exclude some devices that are often offline or to create multiple "mesh" networks when combined with the `allowed_mesh_ids` option.
 
 ###### _Example:_
 ```yaml
@@ -671,7 +709,7 @@ Differences from the native API:
 
 ### Requirements
 - ESP32 module (Wi-Fi or Ethernet; the ESP32-S3 with a W5500 is described [above](#ethernet-instead-of-wi-fi-esp32-s3-seeed-xiao-w5500-ethernet-adapter))
-- ESPHome 2026.10.1 or newer
+- ESPHome 2026.11.0 or newer
 
 ### Recomendations
 - HomeAssistant with the ESPHome integration (sub-device support, 2025.7.0 or newer)
