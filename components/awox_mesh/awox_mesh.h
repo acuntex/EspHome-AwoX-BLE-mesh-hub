@@ -194,7 +194,7 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   std::vector<MeshConnection *> connections_{};
   MeshSender sender_{};
   bool started_{false};
-  uint32_t pairing_timeout_{10000};
+  uint32_t pairing_timeout_{5000};
   std::vector<FoundDevice *> found_devices_{};
   std::vector<Device *> mesh_devices_{};
   std::vector<Group *> mesh_groups_{};

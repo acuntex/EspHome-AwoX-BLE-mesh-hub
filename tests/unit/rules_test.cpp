@@ -58,7 +58,35 @@ static void test_which_commands_a_group_command_replaces() {
   CHECK((replaced_by_group_command(0, {1}, {1, 2, 4}) == std::vector<int>{1, 2, 4}));
 }
 
+// The app counts packets in 3 bytes
+static void test_the_packet_counter() {
+  CHECK(next_sequence(1) == 2 && next_sequence(0xffff) == 0x10000);
+  CHECK(next_sequence(0xffffff) == 1);
+}
+
+// The app never enters the mesh through a remote or a sensor, they sleep
+static void test_remotes_and_sensors_are_no_way_into_the_mesh() {
+  // What a passive scan shows (measured): product, 0x10, four address bytes
+  const uint8_t panel[] = {0x30, 0x10, 0x11, 0x22, 0x33, 0x44};
+  CHECK(may_be_entry(panel, sizeof(panel)));
+  for (uint8_t product : {0x20, 0x28, 0x6D, 0x58}) {
+    const uint8_t passive[] = {product, 0x10, 0x11, 0x22, 0x33, 0x44};
+    CHECK(!may_be_entry(passive, sizeof(passive)));
+    // The longer form the app reads: six address bytes, product in two bytes, more
+    const uint8_t full[] = {1, 2, 3, 4, 5, 6, product, 0x00, 2, 2, 6, 1};
+    CHECK(!may_be_entry(full, sizeof(full)));
+  }
+  // An address byte that looks like a remote's product must not count
+  const uint8_t full_panel[] = {0x28, 0x20, 3, 4, 5, 6, 0x30, 0x00, 2, 2, 6, 1};
+  CHECK(may_be_entry(full_panel, sizeof(full_panel)));
+  // Anything not understood is allowed, as before
+  const uint8_t odd[] = {0x28, 0x00, 1};
+  CHECK(may_be_entry(odd, sizeof(odd)) && may_be_entry(nullptr, 0));
+}
+
 void run_rules_tests() {
+  test_the_packet_counter();
+  test_remotes_and_sensors_are_no_way_into_the_mesh();
   test_the_link_that_has_a_device_sends_to_it();
   test_of_overlapping_connections_the_smaller_one_goes();
   test_which_devices_go_offline_with_a_connection();
