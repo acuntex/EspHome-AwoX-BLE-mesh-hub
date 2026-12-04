@@ -1,0 +1,35 @@
+# Lights without effects only: they must build without the effect support of ESPHome's light component
+esp32:
+  board: nodemcu-32s
+  framework:
+    type: esp-idf
+
+esphome:
+  name: awox-test-dim
+  friendly_name: AwoX test
+
+logger:
+
+api:
+
+wifi:
+  ssid: test
+  password: testtesttest
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+
+esp32_ble_tracker:
+
+awox_mesh:
+  mesh_name: test
+  mesh_password: test
+  devices:
+    - mesh_id: 1
+      name: Hallway
+      type: WHITE_TEMP
+    - mesh_id: 2
+      name: Bedroom
+      type: DIM

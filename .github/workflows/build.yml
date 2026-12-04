@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config: [test-api, test-mqtt]
+        config: [test-api, test-mqtt, test-dim]
         # Pinned to the current release, updated by Renovate
         # renovate: datasource=pypi depName=esphome
         esphome: ["2026.11.2"]
