@@ -220,6 +220,8 @@ bool MeshConnection::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
       break;
     }
 
+    // The write that switches notifications on is one of a descriptor
+    case ESP_GATTC_WRITE_DESCR_EVT:
     case ESP_GATTC_WRITE_CHAR_EVT: {
       // Writes with response: the only sign that the node did not take the pairing, the report switch or a command
       if (param->write.conn_id == this->get_conn_id() && param->write.status != ESP_GATT_OK)
