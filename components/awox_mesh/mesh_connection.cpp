@@ -46,8 +46,6 @@ static std::string encrypt(std::string key, std::string data) {
   return result;
 }
 
-static int get_product_code(unsigned char part1, unsigned char part2) { return int(part2); }
-
 void MeshConnection::connect_to(FoundDevice *found_device) {
   this->set_address(found_device->device.address_uint64());
   this->set_state(esp32_ble_tracker::ClientState::IDLE);
@@ -64,6 +62,12 @@ void MeshConnection::connect_to(FoundDevice *found_device) {
 void MeshConnection::set_address(uint64_t address) {
   // BLEClientBase::parse_device() sets the same address again while connecting, keep the device then
   if (this->found_device != nullptr && this->found_device->device.address_uint64() != address) {
+    // A device that never got to pairing is left alone for a while, others get their turn
+    if (address == 0 && !this->mesh_paired_) {
+      if (this->found_device->failures < 6)
+        this->found_device->failures++;
+      this->found_device->failed_at = esphome::millis();
+    }
     this->found_device->connected = false;
     this->found_device = nullptr;
   }
@@ -120,21 +124,6 @@ void MeshConnection::release_linked_mesh_ids(bool keep_shared) {
 void MeshConnection::loop() {
   esp32_ble_client::BLEClientBase::loop();
 
-  this->expire_commands();
-
-  // Many devices can go offline at once, one request answers for all of them
-  // It is a command like the queued ones and keeps their pause
-  if (this->status_wanted_ && this->mesh_paired_ && this->connected()) {
-    const uint32_t now = esphome::millis();
-    if (now - this->status_requested_at_ >= STATUS_REQUEST_INTERVAL_MS &&
-        now - this->last_send_command > this->command_debounce_time) {
-      this->status_wanted_ = false;
-      this->status_requested_at_ = now;
-      this->last_send_command = now;
-      this->request_status();
-    }
-  }
-
   // A link whose pairing never answers would hold the slot and never send anything
   if (!this->mesh_paired_ && this->state() == esp32_ble_tracker::ClientState::ESTABLISHED) {
     if (this->unpaired_since_ == 0) {
@@ -148,25 +137,17 @@ void MeshConnection::loop() {
     this->unpaired_since_ = 0;
   }
 
-  if (this->connected() && this->mesh_paired_ && !this->command_queue.empty() &&
-      esphome::millis() - this->last_send_command > this->command_debounce_time) {
-    ESP_LOGV(TAG, "Send command, time since last command: %d", (int) (esphome::millis() - this->last_send_command));
-    this->last_send_command = esphome::millis();
-    QueuedCommand item = this->command_queue.front();
-    ESP_LOGV(TAG, "Send command %u, for dest: %u", item.command, item.dest);
-    this->command_queue.pop_front();
-    ESP_LOGV(TAG, "Remove item from queue");
-    this->write_command(item.command, item.data, item.dest, false);
-
-    if (!this->command_queue.empty()) {
-      ESP_LOGI(TAG, "still %d queued commands", this->command_queue.size());
+  // Many devices can go offline at once, one request answers for all of them
+  // It keeps the same pause as the packets of the sender
+  if (this->status_wanted_ && this->mesh_paired_ && this->connected()) {
+    const uint32_t now = esphome::millis();
+    if (now - this->status_requested_at_ >= STATUS_REQUEST_INTERVAL_MS &&
+        now - this->last_send_command > this->command_debounce_time) {
+      this->status_wanted_ = false;
+      this->status_requested_at_ = now;
+      this->last_send_command = now;
+      this->request_status();
     }
-  } else if (!this->command_queue.empty()) {
-    QueuedCommand item = this->command_queue.front();
-    ESP_LOGI(TAG, "%d queued commands (debounce timer: %d, next command %02X, for dest: %u)",
-             this->command_queue.size(),
-             (int) (esphome::millis() - this->last_send_command - this->command_debounce_time), item.command,
-             (int) item.dest);
   }
 }
 
@@ -184,13 +165,27 @@ bool MeshConnection::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
     case ESP_GATTC_DISCONNECT_EVT: {
       ESP_LOGD(TAG, "[%u] [%s] ESP_GATTC_DISCONNECT_EVT, reason %d", this->connection_index_,
                this->address_str_, param->disconnect.reason);
-      if (param->disconnect.reason > 0) {
+      // While still connecting, a failed attempt also sends OPEN_EVT, which BLEClientBase needs to get back to idle.
+      // Dropping the address now would make it ignore that event and stay "connecting" forever, which stops scanning.
+      if (param->disconnect.reason > 0 && this->state() != esp32_ble_tracker::ClientState::CONNECTING) {
+        this->set_address(0);
+      }
+      break;
+    }
+    case ESP_GATTC_CLOSE_EVT: {
+      // Free the slot if the disconnect arrived while still connecting
+      if (this->get_address() != 0) {
         this->set_address(0);
       }
       break;
     }
     case ESP_GATTC_SEARCH_CMPL_EVT:
     case ESP_GATTC_OPEN_EVT: {
+      if (event == ESP_GATTC_OPEN_EVT && param->open.status != ESP_GATT_OK &&
+          param->open.status != ESP_GATT_ALREADY_OPEN) {
+        this->set_address(0);
+        break;
+      }
       if (this->state() == esp32_ble_tracker::ClientState::ESTABLISHED) {
         ESP_LOGI(TAG, "Connected....");
         this->setup_connection();
@@ -239,10 +234,13 @@ bool MeshConnection::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
           this->generate_session_key(this->random_key, std::string((char *) param->read.value + 1, 8));
           // Packets can only be encrypted from here on
           this->mesh_paired_ = true;
+          if (this->found_device != nullptr)
+            this->found_device->failures = 0;
 
           ESP_LOGD(TAG, "[%u] [%s] session key generated", this->get_conn_id(), this->address_str_);
 
-          this->request_status();
+          // The mesh asks for the status when the first link comes up, a further one has to ask itself
+          this->status_wanted_ = this->mesh_->has_other_paired_link(this);
 
           break;
         } else if (param->read.value_len >= 1 && param->read.value[0] == 0xe) {
@@ -271,7 +269,7 @@ void MeshConnection::setup_connection() {
   // A new link has no session key yet, whatever the previous one had
   this->mesh_paired_ = false;
   this->unpaired_since_ = 0;
-  // Pairing requests the status anyway
+  // The status request of a further link is decided once it has paired
   this->status_wanted_ = false;
   this->notification_char = this->get_characteristic(esp32_ble_tracker::ESPBTUUID::from_raw(uuid_info_service),
                                                      esp32_ble_tracker::ESPBTUUID::from_raw(uuid_notification_char));
@@ -415,150 +413,71 @@ std::string MeshConnection::decrypt_packet(std::string &packet) const {
 void MeshConnection::set_disconnect_callback(std::function<void()> &&f) { this->disconnect_callback = std::move(f); }
 
 void MeshConnection::handle_packet(std::string &packet) {
-  int mesh_id, mode;
-  bool online, state, color_mode, sequence_mode, candle_mode;
-  unsigned char white_brightness, temperature, color_brightness, R, G, B;
+  const Report report = decode_report(reinterpret_cast<const uint8_t *>(packet.data()), packet.size());
+  const int mesh_id = report.mesh_id;
+  const ReportValues &values = report.values;
   Device *device;
 
-  mesh_id = 0;
+  switch (report.kind) {
+    case ReportKind::ONLINE_STATUS:
+    case ReportKind::STATUS:
+      ESP_LOGD(TAG,
+               "%s report: mesh: %d, on: %d, color_mode: %d, sequence_mode: %d, candle_mode: %d, w_b: %d, temp: %d, "
+               "c_b: %d, rgb: %02X%02X%02X, mode: %d %s",
+               report.kind == ReportKind::STATUS ? "status" : "online status", mesh_id, values.state, values.color_mode,
+               values.sequence_mode, values.candle_mode, values.white_brightness, values.temperature,
+               values.color_brightness, values.red, values.green, values.blue, report.mode,
+               std::bitset<8>(report.mode).to_string().c_str());
+      break;
 
-  if (static_cast<unsigned char>(packet[7]) == COMMAND_ONLINE_STATUS_REPORT) {  // DC
-    // Mesh ID is in packet[10] and packet[19]
-    // Packet[3] and packet[4] Are the mesh ID in the other commands
-    mesh_id = (static_cast<unsigned char>(packet[19]) * 256) + static_cast<unsigned char>(packet[10]);
-    mode = static_cast<unsigned char>(packet[12]);
-
-    online = packet[11] != 0;
-    state = (mode & 1) == 1;
-    color_mode = ((mode >> 1) & 1) == 1;
-    sequence_mode = ((mode >> 2) & 1) == 1;
-    candle_mode = ((mode >> 4) & 1) == 1;
-
-    white_brightness = packet[13];
-    temperature = packet[14];
-    color_brightness = packet[15];
-
-    R = packet[16];
-    G = packet[17];
-    B = packet[18];
-
-    ESP_LOGD(TAG,
-             "online status report: mesh: %d, on: %d, color_mode: %d, sequence_mode: %d, candle_mode: %d, w_b: %d, "
-             "temp: %d, "
-             "c_b: %d, rgb: %02X%02X%02X, mode: %d %s",
-             mesh_id, state, color_mode, sequence_mode, candle_mode, white_brightness, temperature, color_brightness, R,
-             G, B, mode, std::bitset<8>(mode).to_string().c_str());
-
-  } else if (static_cast<unsigned char>(packet[7]) == COMMAND_STATUS_REPORT) {  // DB
-    mode = static_cast<unsigned char>(packet[10]);
-    mesh_id = (static_cast<unsigned char>(packet[4]) * 256) + static_cast<unsigned char>(packet[3]);
-
-    online = true;
-    state = (mode & 1) == 1;
-    color_mode = ((mode >> 1) & 1) == 1;
-    sequence_mode = ((mode >> 2) & 1) == 1;
-    candle_mode = ((mode >> 4) & 1) == 1;
-
-    white_brightness = packet[11];
-    temperature = packet[12];
-    color_brightness = packet[13];
-
-    R = packet[14];
-    G = packet[15];
-    B = packet[16];
-
-    ESP_LOGD(TAG,
-             "status report: mesh: %d, on: %d, color_mode: %d, sequence_mode: %d, candle_mode: %d, w_b: %d, temp: %d, "
-             "c_b: %d, rgb: %02X%02X%02X, mode: %d %s",
-             mesh_id, state, color_mode, sequence_mode, candle_mode, white_brightness, temperature, color_brightness, R,
-             G, B, mode, std::bitset<8>(mode).to_string().c_str());
-
-  } else if (static_cast<unsigned char>(packet[7]) == COMMAND_ADDRESS_REPORT && packet.size() >= 15 &&
-             static_cast<unsigned char>(packet[10]) == 0x13) {
-    mesh_id = static_cast<unsigned char>(packet[3]) | (static_cast<unsigned char>(packet[4]) << 8);
-
-    device = this->mesh_->get_device(mesh_id);
-
-    if (device == nullptr) {
-      ESP_LOGD(TAG, "Power report for device [%u] ignored: device not known", mesh_id);
-      return;
-    }
-
-    const uint16_t voltage_raw = static_cast<unsigned char>(packet[11]) | (static_cast<unsigned char>(packet[12]) << 8);
-
-    const uint16_t power_raw = static_cast<unsigned char>(packet[13]) | (static_cast<unsigned char>(packet[14]) << 8);
-
-    device->voltage = static_cast<float>(voltage_raw) / 10.0f;
-    device->power = static_cast<float>(power_raw) / 10.0f;
-
-    ESP_LOGD(TAG, "Power report, dev [%u]: %.1f V, %.1f W", mesh_id, device->voltage, device->power);
-
-    this->mesh_->publish_power_measurement(device);
-    return;
-
-  } else if (static_cast<unsigned char>(packet[7]) == COMMAND_ADDRESS_REPORT && !packet[10]) {
-    mesh_id = (static_cast<unsigned char>(packet[4]) * 256) + static_cast<unsigned char>(packet[3]);
-    device = this->mesh_->get_device(mesh_id);
-    if (device == nullptr) {
-      ESP_LOGD(TAG, "MAC report, dev [%u] ignored. MeshID not part of allowed_mesh_ids", mesh_id);
-      return;
-    }
-
-    device->set_address(static_cast<unsigned char>(packet[16]), static_cast<unsigned char>(packet[15]),
-                        static_cast<unsigned char>(packet[14]), static_cast<unsigned char>(packet[13]));
-    device->product_id =
-        get_product_code(static_cast<unsigned char>(packet[11]), static_cast<unsigned char>(packet[12]));
-
-    ESP_LOGD(TAG, "MAC report, dev [%u]: productID: 0x%02X mac: %s", mesh_id, device->product_id,
-             device->address_str().c_str());
-
-    this->mesh_->on_device_identified(device);
-    return;
-  } else if (static_cast<unsigned char>(packet[7]) == COMMAND_DEVICE_INFO_REPORT && packet.size() >= 16 &&
-             static_cast<unsigned char>(packet[10]) == 0x10) {
-    mesh_id = (static_cast<unsigned char>(packet[4]) * 256) + static_cast<unsigned char>(packet[3]);
-    device = this->mesh_->get_device(mesh_id);
-    if (device == nullptr) {
-      ESP_LOGD(TAG, "Device info report, dev [%u] ignored. MeshID not part of allowed_mesh_ids", mesh_id);
-      return;
-    }
-
-    // The 0xEB report carries the product ID and reversed MAC suffix after its 0x10 report marker.
-    device->product_id =
-        get_product_code(static_cast<unsigned char>(packet[10]), static_cast<unsigned char>(packet[11]));
-    device->set_address(static_cast<unsigned char>(packet[15]), static_cast<unsigned char>(packet[14]),
-                        static_cast<unsigned char>(packet[13]), static_cast<unsigned char>(packet[12]));
-
-    ESP_LOGD(TAG, "Device info report, dev [%u]: productID: 0x%02X mac: %s", mesh_id, device->product_id,
-             device->address_str().c_str());
-
-    this->mesh_->on_device_identified(device);
-    return;
-  } else if (static_cast<unsigned char>(packet[7]) == COMMAND_GROUP_ID_REPORT) {
-    mesh_id = (static_cast<unsigned char>(packet[4]) * 256) + static_cast<unsigned char>(packet[3]);
-    device = this->mesh_->get_device(mesh_id);
-    if (device == nullptr) {
-      ESP_LOGD(TAG, "Group report, dev [%u] ignored. MeshID not part of allowed_mesh_ids", mesh_id);
-      return;
-    }
-
-    for (int i = 10; i < 20; i++) {
-      if (static_cast<unsigned char>(packet[i]) == 0xFF) {
-        break;
+    case ReportKind::POWER:
+      device = this->mesh_->get_device(mesh_id);
+      if (device == nullptr) {
+        ESP_LOGD(TAG, "Power report for device [%u] ignored: device not known", mesh_id);
+        return;
       }
-      ESP_LOGD(TAG, "Group report, dev [%u] %d", mesh_id, packet[i]);
-      this->mesh_->get_group(static_cast<unsigned char>(packet[i]), device);
-    }
+      device->voltage = static_cast<float>(report.voltage_raw) / 10.0f;
+      device->power = static_cast<float>(report.power_raw) / 10.0f;
+      ESP_LOGD(TAG, "Power report, dev [%u]: %.1f V, %.1f W", mesh_id, device->voltage, device->power);
+      this->mesh_->publish_power_measurement(device);
+      return;
 
-    return;
-  } else {
-    mesh_id = (static_cast<unsigned char>(packet[4]) * 256) + static_cast<unsigned char>(packet[3]);
-    ESP_LOGW(TAG, "Unknown report, dev [%u]: command %02X => %s", mesh_id, static_cast<unsigned char>(packet[7]),
-             string_as_hex_string(packet).c_str());
+    case ReportKind::MAC:
+    case ReportKind::DEVICE_INFO:
+      device = this->mesh_->get_device(mesh_id);
+      if (device == nullptr) {
+        ESP_LOGD(TAG, "%s report, dev [%u] ignored. MeshID not part of allowed_mesh_ids",
+                 report.kind == ReportKind::MAC ? "MAC" : "Device info", mesh_id);
+        return;
+      }
+      device->product_id = report.product_id;
+      device->set_address(report.mac[0], report.mac[1], report.mac[2], report.mac[3]);
+      ESP_LOGD(TAG, "%s report, dev [%u]: productID: 0x%02X mac: %s",
+               report.kind == ReportKind::MAC ? "MAC" : "Device info", mesh_id, device->product_id,
+               device->address_str().c_str());
+      this->mesh_->on_device_identified(device);
+      return;
 
-    return;
+    case ReportKind::GROUPS:
+      device = this->mesh_->get_device(mesh_id);
+      if (device == nullptr) {
+        ESP_LOGD(TAG, "Group report, dev [%u] ignored. MeshID not part of allowed_mesh_ids", mesh_id);
+        return;
+      }
+      device->groups_known = true;
+      for (size_t i = 0; i < report.group_count; i++) {
+        ESP_LOGD(TAG, "Group report, dev [%u] %d", mesh_id, report.groups[i]);
+        this->mesh_->get_group(report.groups[i], device);
+      }
+      return;
+
+    case ReportKind::UNKNOWN:
+      ESP_LOGW(TAG, "Unknown report, dev [%u]: command %02X => %s", mesh_id, static_cast<unsigned char>(packet[7]),
+               string_as_hex_string(packet).c_str());
+      return;
   }
 
+  const bool online = report.online;
   device = this->mesh_->get_device(mesh_id);
   if (device == nullptr) {
     ESP_LOGD(TAG, "Report, dev [%u] ignored. MeshID not part of allowed_mesh_ids", mesh_id);
@@ -578,22 +497,17 @@ void MeshConnection::handle_packet(std::string &packet) {
   }
 
   device->online = online;
-  device->state = state;
-  device->color_mode = color_mode;
-  device->sequence_mode = sequence_mode;
-  device->candle_mode = candle_mode;
+  // An offline report carries an arbitrary state (seen: "on" right after an "off" command), keep the last one.
+  if (online)
+    this->mesh_->on_online_report(device, values);
 
-  device->white_brightness = white_brightness;
-  device->temperature = temperature;
-  device->color_brightness = color_brightness;
-
-  device->R = R;
-  device->G = G;
-  device->B = B;
   device->last_online = esphome::millis();
 
   ESP_LOGI(TAG, "%s", device->state_as_string().c_str());
-  this->mesh_->publish_state(device);
+  // Without an online report or a command there is only the default state, which must not be shown as real
+  if (device->reported || device->commanded) {
+    this->mesh_->publish_state(device);
+  }
 
   if (online_changed) {
     this->mesh_->on_availability_changed(device);
@@ -670,28 +584,13 @@ Packet counter runs between 1 and 0xffff.
   return enc_packet;
 }
 
-// Queued commands survive a reconnect, so they expire to not arrive late. An idle slot does not run loop(),
-// hence this is called when queueing as well, which keeps the queue bounded.
-void MeshConnection::expire_commands() {
-  unsigned expired = 0;
-  while (!this->command_queue.empty() &&
-         esphome::millis() - this->command_queue.front().queued_at > this->command_max_age_) {
-    this->command_queue.pop_front();
-    expired++;
-  }
-  if (expired > 0) {
-    ESP_LOGW(TAG, "[%u] Discarding %u expired commands", this->connection_index_, expired);
-  }
+bool MeshConnection::ready_to_send() {
+  return this->is_paired_link() && esphome::millis() - this->last_send_command > this->command_debounce_time;
 }
 
-void MeshConnection::queue_command(int command, const std::string &data, int dest) {
-  QueuedCommand item = {};
-  item.data = data;
-  item.command = command;
-  item.dest = dest;
-  item.queued_at = esphome::millis();
-  this->expire_commands();
-  this->command_queue.push_back(item);
+void MeshConnection::send(const Packet &packet) {
+  this->last_send_command = esphome::millis();
+  this->write_command(packet.command, packet.data, packet.dest, false);
 }
 
 bool MeshConnection::write_command(int command, const std::string &data, int dest, bool withResponse) {
@@ -709,58 +608,6 @@ void MeshConnection::request_status() {
     ESP_LOGD(TAG, "[%u] [%s] request status update", this->get_conn_id(), this->address_str_);
     this->write_command(C_REQUEST_STATUS, {0x10}, 0xffff);
   }
-}
-
-void MeshConnection::set_power(int dest, bool state) { this->queue_command(C_POWER, {state, 0, 0}, dest); }
-
-void MeshConnection::set_color(int dest, int red, int green, int blue) {
-  this->queue_command(C_COLOR, {0x04, static_cast<char>(red), static_cast<char>(green), static_cast<char>(blue)}, dest);
-}
-
-void MeshConnection::set_color_brightness(int dest, int brightness) {
-  this->queue_command(C_COLOR_BRIGHTNESS, {static_cast<char>(brightness)}, dest);
-}
-
-void MeshConnection::set_white_brightness(int dest, int brightness) {
-  this->queue_command(C_WHITE_BRIGHTNESS, {static_cast<char>(brightness)}, dest);
-}
-
-void MeshConnection::set_white_temperature(int dest, int temp) {
-  this->queue_command(C_WHITE_TEMPERATURE, {static_cast<char>(temp)}, dest);
-}
-
-void MeshConnection::set_sequence(int dest, int sequence) {
-  this->queue_command(C_SEQUENCE, {static_cast<char>(sequence)}, dest);
-}
-
-void MeshConnection::set_candle_mode(int dest) { this->queue_command(C_CANDLE_MODE, {0}, dest); }
-
-void MeshConnection::set_sequence_fade_duration(int dest, int duration) {
-  this->queue_command(C_SEQUENCE_FADE_DURATION, {static_cast<char>(duration)}, dest);
-}
-
-void MeshConnection::set_sequence_color_duration(int dest, int duration) {
-  this->queue_command(C_SEQUENCE_COLOR_DURATION, {static_cast<char>(duration)}, dest);
-}
-
-void MeshConnection::request_status_update(int dest) { this->queue_command(C_REQUEST_STATUS, {0x10}, dest); }
-
-void MeshConnection::request_device_info(Device *device) {
-  this->queue_command(COMMAND_DEVICE_INFO_QUERY, {0x10, 0x00}, device->mesh_id);
-}
-
-void MeshConnection::request_group_info(Device *device) {
-  this->queue_command(COMMAND_GROUP_ID_QUERY, {0x0A, 0x01}, device->mesh_id);
-}
-
-void MeshConnection::request_power_measurement(int dest) {
-  ESP_LOGD(TAG, "[%u] Request power measurement", dest);
-  this->queue_command(COMMAND_DEVICE_INFO_QUERY, {0x10, 0x13}, dest);
-}
-
-bool MeshConnection::request_device_version(int dest) {
-  this->queue_command(COMMAND_DEVICE_INFO_QUERY, {0x10, 0x02}, dest);
-  return true;
 }
 
 }  // namespace awox_mesh

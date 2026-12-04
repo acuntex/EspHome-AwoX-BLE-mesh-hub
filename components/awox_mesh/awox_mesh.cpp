@@ -44,7 +44,6 @@ void AwoxMesh::register_connection(MeshConnection *connection) {
   connection->mesh_name = this->mesh_name;
   connection->mesh_password = this->mesh_password;
   connection->mesh_ = this;
-  connection->set_command_max_age(this->command_max_age_);
   connection->set_pairing_timeout(this->pairing_timeout_);
 
   connection->set_disconnect_callback([this]() {
@@ -144,6 +143,11 @@ bool AwoxMesh::start_up_delay_done() {
 }
 
 void AwoxMesh::loop() {
+  // Every component is set up by now
+  this->started_ = true;
+
+  this->send_next();
+
   if (!ready_to_connect && this->start_up_delay_done()) {
     ready_to_connect = true;
   }
@@ -160,8 +164,15 @@ void AwoxMesh::loop() {
 
     this->disconnect_connections_with_overlapping_mesh_ids();
 
+    // A failed open can leave a slot idle with its address; release it, or it is never used again
     for (auto *connection : this->connections_) {
-      if (connection->get_address() == 0) {
+      if (connection->get_address() != 0 && connection->state() == esp32_ble_tracker::ClientState::IDLE)
+        connection->set_address(0);
+    }
+
+    for (auto *connection : this->connections_) {
+      // Only reuse a slot once it is idle: a CLOSE event of the previous link may still be on its way
+      if (connection->get_address() == 0 && connection->state() == esp32_ble_tracker::ClientState::IDLE) {
         auto *found_device = this->next_to_connect();
 
         if (found_device == nullptr) {
@@ -188,7 +199,8 @@ void AwoxMesh::loop() {
   }
 
   for (auto *device : this->mesh_devices_) {
-    if (!device->identified && device->device_info_requested > 0 &&
+    if ((!device->identified || (!device->groups_known && device->info_requests < 5)) &&
+        device->device_info_requested > 0 &&
         esphome::millis() - device->device_info_requested > this->device_info_request_interval_ms) {
       ESP_LOGD(TAG, "Request info again for %u", device->mesh_id);
       this->request_device_info(device);
@@ -203,6 +215,7 @@ void AwoxMesh::loop() {
     }
   }
 
+  // Adverts trigger the cleanup themselves, this covers the case that none arrive anymore
   if (now - this->last_found_device_cleanup >= 20000) {
     this->set_rssi_for_devices_that_are_not_available();
   }
@@ -211,14 +224,10 @@ void AwoxMesh::loop() {
 void AwoxMesh::disconnect_connections_with_overlapping_mesh_ids() {
   const int connections_count = this->connections_.size();
   for (int i = 0; i < connections_count; i++) {
-    if (this->connections_[i]->get_address() == 0) {
-      continue;
-    }
-    if (i - 1 >= 0 && this->connections_[i - 1]->connected()) {
-      this->disconnect_connection_with_overlapping_mesh_ids(i - 1, i);
-    }
-    if (i + 1 < connections_count && this->connections_[i + 1]->connected()) {
-      this->disconnect_connection_with_overlapping_mesh_ids(i + 1, i);
+    for (int j = i + 1; j < connections_count; j++) {
+      if (this->connections_[i]->connected() && this->connections_[j]->connected()) {
+        this->disconnect_connection_with_overlapping_mesh_ids(i, j);
+      }
     }
   }
 }
@@ -227,17 +236,13 @@ void AwoxMesh::disconnect_connection_with_overlapping_mesh_ids(const int a, cons
   if (!matching_mesh_ids(this->connections_[a]->get_linked_mesh_ids(), this->connections_[b]->get_linked_mesh_ids())) {
     return;
   }
-  if (this->connections_[a]->get_linked_mesh_ids().size() > this->connections_[b]->get_linked_mesh_ids().size()) {
-    ESP_LOGI(TAG, "Disconnect connection %u [%s] due to overlapping mesh_id's with other connection", b,
-             this->connections_[b]->address_str());
-    this->connections_[b]->release_linked_mesh_ids(true);
-    this->connections_[b]->disconnect();
-  } else {
-    ESP_LOGI(TAG, "Disconnect connection %u [%s] due to overlapping mesh_id's with other connection", a,
-             this->connections_[a]->address_str());
-    this->connections_[a]->release_linked_mesh_ids(true);
-    this->connections_[a]->disconnect();
-  }
+  const bool drop_b =
+      this->connections_[a]->get_linked_mesh_ids().size() > this->connections_[b]->get_linked_mesh_ids().size();
+  const int drop = drop_b ? b : a;
+  ESP_LOGI(TAG, "Disconnect connection %u [%s] due to overlapping mesh_id's with other connection", drop,
+           this->connections_[drop]->address_str());
+  this->connections_[drop]->release_linked_mesh_ids(true);
+  this->connections_[drop]->disconnect();
 }
 
 void AwoxMesh::sort_devices() {
@@ -296,6 +301,10 @@ FoundDevice *AwoxMesh::next_to_connect() {
       linked_mesh_ids.size(), known_mesh_devices, identified_mesh_devices);
 
   for (auto *found_device : this->found_devices_) {
+    // Longer after every failed attempt: up to 2 minutes, but only 30 s while nothing else is connected
+    const uint32_t step = this->has_active_connection ? 20000u : 5000u;
+    if (found_device->failures > 0 && esphome::millis() - found_device->failed_at < found_device->failures * step)
+      continue;
     if (!found_device->connected && found_device->rssi >= this->minimum_rssi) {
       // A second connection to the same device would re-pair it and break the first connection's session key
       if (this->is_address_in_use(found_device->device.address_uint64())) {
@@ -592,84 +601,27 @@ void AwoxMesh::publish_next_unconfigured() {
 }
 
 void AwoxMesh::sync_and_publish_group_state(Group *group) {
-  bool online = false;
-  bool state = false;
-
-  bool first_device = true;
-  bool all_devices_same_state = false;
-
-  bool color_mode = false;
-  bool sequence_mode = false;
-  bool candle_mode = false;
-  unsigned char white_brightness = 0;
-  unsigned char temperature = 0;
-  unsigned char color_brightness = 0;
-  unsigned char R = 0;
-  unsigned char G = 0;
-  unsigned char B = 0;
-
   ESP_LOGV(TAG, "Sync %s", group->state_as_string().c_str());
 
+  std::vector<MemberState> members;
   for (Device *device : group->get_devices()) {
-    if (group->product_id == 0 && device->identified) {
+    if (group->product_id == 0 && device->identified)
       group->product_id = device->product_id;
-    }
-    if (device->online) {
-      online = true;
-    }
-    if (device->state) {
-      state = true;
-    }
-
-    ESP_LOGV(TAG, "Sync group state, %s", device->state_as_string().c_str());
-    if (first_device) {
-      first_device = false;
-      all_devices_same_state = true;
-      color_mode = device->color_mode;
-      sequence_mode = device->sequence_mode;
-      candle_mode = device->candle_mode;
-      white_brightness = device->white_brightness;
-      temperature = device->temperature;
-      color_brightness = device->color_brightness;
-      R = device->R;
-      G = device->G;
-      B = device->B;
-    } else {
-      if (color_mode != device->color_mode) {
-        all_devices_same_state = false;
-      }
-      if (sequence_mode != device->sequence_mode) {
-        all_devices_same_state = false;
-      }
-      if (candle_mode != device->candle_mode) {
-        all_devices_same_state = false;
-      }
-      if (color_mode) {
-        if (color_brightness != device->color_brightness) {
-          all_devices_same_state = false;
-        }
-        if (R != device->R) {
-          all_devices_same_state = false;
-        }
-        if (G != device->G) {
-          all_devices_same_state = false;
-        }
-        if (B != device->B) {
-          all_devices_same_state = false;
-        }
-      } else {
-        if (white_brightness != device->white_brightness) {
-          all_devices_same_state = false;
-        }
-        if (temperature != device->temperature) {
-          all_devices_same_state = false;
-        }
-      }
-    }
-    if (online && state && !all_devices_same_state) {
-      break;
-    }
+    members.push_back({device->online, device->reported, device->shown_values()});
   }
+  const GroupState combined = combine_members(members);
+  const bool online = combined.online;
+  const bool state = combined.state;
+  const bool all_devices_same_state = combined.same_look;
+  const bool color_mode = combined.values.color_mode;
+  const bool sequence_mode = combined.values.sequence_mode;
+  const bool candle_mode = combined.values.candle_mode;
+  const unsigned char white_brightness = combined.values.white_brightness;
+  const unsigned char temperature = combined.values.temperature;
+  const unsigned char color_brightness = combined.values.color_brightness;
+  const unsigned char R = combined.values.red;
+  const unsigned char G = combined.values.green;
+  const unsigned char B = combined.values.blue;
 
   group->online = online;
 
@@ -697,6 +649,8 @@ void AwoxMesh::sync_and_publish_group_state(Group *group) {
   group->state = state;
 
   if (all_devices_same_state) {
+    // With a member that reported, the look of the group is known
+    group->reported = group->reported || combined.reported;
     group->color_mode = color_mode;
     group->sequence_mode = sequence_mode;
     group->candle_mode = candle_mode;
@@ -716,6 +670,7 @@ void AwoxMesh::sync_and_publish_group_state(Group *group) {
 
 void AwoxMesh::publish_state(MeshDestination *mesh_destination) {
   ESP_LOGV(TAG, "Publish: %s", mesh_destination->state_as_string().c_str());
+
   if (mesh_destination->entity != nullptr)
     mesh_destination->entity->publish_mesh_state();
 
@@ -740,90 +695,129 @@ void AwoxMesh::on_device_identified(Device *device) {
     this->log_unconfigured_device(device);
 }
 
-void AwoxMesh::call_connection(int dest, std::function<void(MeshConnection *)> &&callback) {
-  ESP_LOGD(TAG, "Call connection for %d", dest);
+bool AwoxMesh::has_other_paired_link(const MeshConnection *exclude) {
   for (auto *connection : this->connections_) {
-    if (connection->get_address() > 0 && connection->mesh_id_linked(dest)) {
-      ESP_LOGD(TAG, "Found %s as connection", connection->address_str());
-      callback(connection);
+    if (connection != exclude && connection->is_paired_link())
+      return true;
+  }
+  return false;
+}
 
-      // for now we stop on first
-      return;
-    }
+// A link that has the destination linked goes first, without one any link takes it
+bool AwoxMesh::link_takes(const MeshConnection *connection, int dest) {
+  if (dest == BROADCAST_DESTINATION)
+    return true;
+  bool linked_elsewhere = false;
+  for (auto *other : this->connections_) {
+    if (!other->is_paired_link() || !other->mesh_id_linked(dest))
+      continue;
+    if (other == connection)
+      return true;
+    linked_elsewhere = true;
+  }
+  return !linked_elsewhere;
+}
+
+void AwoxMesh::send_next() {
+  this->sender_.set_link_up(this->has_other_paired_link(nullptr));
+  this->sender_.tick(esphome::millis());
+
+  // Wishes that ended since the last time change what is shown
+  // By index: publishing runs automations, which may add a device
+  for (size_t i = 0; i < this->mesh_devices_.size(); i++) {
+    if (this->mesh_devices_[i]->commanded)
+      this->refresh(this->mesh_devices_[i]);
   }
 
-  ESP_LOGI(TAG, "No active connection for %d, we trigger message on all could be also a group", dest);
   for (auto *connection : this->connections_) {
-    if (connection->connected()) {
-      callback(connection);
-    }
+    if (!connection->ready_to_send())
+      continue;
+    Packet packet;
+    auto takes = [this, connection](int dest) { return this->link_takes(connection, dest); };
+    if (this->sender_.take(esphome::millis(), takes, packet))
+      connection->send(packet);
   }
+}
+
+void AwoxMesh::apply_shown(Device *device) {
+  device->set_shown(this->sender_.destination(device->mesh_id).overlay(device->reported_values));
+}
+
+void AwoxMesh::refresh(Device *device) {
+  const MeshDestinationState before = device->state_as_char();
+  this->apply_shown(device);
+  const MeshDestinationState after = device->state_as_char();
+  if (memcmp(before.state, after.state, sizeof(before.state)) != 0)
+    this->publish_state(device);
+}
+
+void AwoxMesh::on_online_report(Device *device, const ReportValues &values) {
+  device->reported = true;
+  device->reported_values = values;
+  if (this->sender_.destination(device->mesh_id).report(values, esphome::millis()))
+    ESP_LOGI(TAG, "Device %d was changed by someone else, giving up the open command", device->mesh_id);
+  this->apply_shown(device);
+}
+
+void AwoxMesh::command(int dest, const Command &command) {
+  if (dest >= GROUP_DESTINATION) {
+    this->command_group(dest, command);
+    return;
+  }
+  Device *device = this->get_device(dest);
+  this->sender_.destination(dest).command(command, esphome::millis());
+  if (device == nullptr)
+    return;
+  device->commanded = true;
+  this->refresh(device);
+}
+
+void AwoxMesh::command_group(int dest, const Command &command) {
+  const int group_id = dest - GROUP_DESTINATION;
+  Group *group = nullptr;
+  for (Group *candidate : this->mesh_groups_) {
+    if (candidate->group_id == group_id)
+      group = candidate;
+  }
+
+  // The group command replaces whatever its members were still waiting for. Group 0 or members not known yet: any
+  // device may be addressed.
+  std::vector<Device *> members = group != nullptr && group_id != 0 ? group->get_devices() : this->mesh_devices_;
+  for (Device *device : members) {
+    this->sender_.destination(device->mesh_id).drop();
+    if (device->commanded)
+      this->refresh(device);
+  }
+
+  this->sender_.destination(dest).command(command, esphome::millis());
+  if (group == nullptr)
+    return;
+
+  group->set_shown(apply_command(group->shown_values(), command));
+  group->command_pending = true;
+  group->command_time = esphome::millis();
+  this->publish_state(group);
 }
 
 void AwoxMesh::request_device_info(Device *device) {
-  this->call_connection(device->mesh_id, [device](MeshConnection *connection) {
-    device->device_info_requested = esphome::millis();
-    connection->request_device_info(device);
-    connection->request_group_info(device);
-    // connection->request_device_version(device->mesh_id);
-  });
+  device->device_info_requested = esphome::millis();
+  // Only count requests that can go out
+  if (!this->has_other_paired_link(nullptr))
+    return;
+  if (device->info_requests < 255)
+    device->info_requests++;
+  this->sender_.request(device->mesh_id, Request::DEVICE_INFO);
+  this->sender_.request(device->mesh_id, Request::GROUPS);
+  // this->sender_.request(device->mesh_id, Request::DEVICE_VERSION);
 }
 
 void AwoxMesh::request_power_measurement(Device *device) {
-  this->call_connection(device->mesh_id, [device](MeshConnection *connection) {
-    connection->request_power_measurement(device->mesh_id);
-  });
+  this->sender_.request(device->mesh_id, Request::POWER_MEASUREMENT);
 }
 
 void AwoxMesh::publish_power_measurement(Device *device) {
   if (device->entity != nullptr)
     device->entity->publish_power_measurement(device->power, device->voltage);
-}
-
-void AwoxMesh::set_power(int dest, bool state) {
-  this->call_connection(dest, [dest, state](MeshConnection *connection) { connection->set_power(dest, state); });
-}
-
-void AwoxMesh::set_color(int dest, int red, int green, int blue) {
-  this->call_connection(
-      dest, [dest, red, green, blue](MeshConnection *connection) { connection->set_color(dest, red, green, blue); });
-}
-
-void AwoxMesh::set_color_brightness(int dest, int brightness) {
-  this->call_connection(
-      dest, [dest, brightness](MeshConnection *connection) { connection->set_color_brightness(dest, brightness); });
-}
-
-void AwoxMesh::set_white_brightness(int dest, int brightness) {
-  this->call_connection(
-      dest, [dest, brightness](MeshConnection *connection) { connection->set_white_brightness(dest, brightness); });
-}
-
-void AwoxMesh::set_white_temperature(int dest, int temp) {
-  this->call_connection(dest,
-                        [dest, temp](MeshConnection *connection) { connection->set_white_temperature(dest, temp); });
-}
-
-void AwoxMesh::set_sequence(int dest, int preset) {
-  this->call_connection(dest, [dest, preset](MeshConnection *connection) { connection->set_sequence(dest, preset); });
-}
-
-void AwoxMesh::set_candle_mode(int dest) {
-  this->call_connection(dest, [dest](MeshConnection *connection) { connection->set_candle_mode(dest); });
-}
-
-void AwoxMesh::set_sequence_fade_duration(int dest, int duration) {
-  this->call_connection(
-      dest, [dest, duration](MeshConnection *connection) { connection->set_sequence_fade_duration(dest, duration); });
-}
-
-void AwoxMesh::set_sequence_color_duration(int dest, int duration) {
-  this->call_connection(
-      dest, [dest, duration](MeshConnection *connection) { connection->set_sequence_color_duration(dest, duration); });
-}
-
-void AwoxMesh::request_status_update(int dest) {
-  this->call_connection(dest, [dest](MeshConnection *connection) { connection->request_status_update(dest); });
 }
 
 }  // namespace awox_mesh

@@ -13,65 +13,11 @@
 
 #include "esphome/core/log.h"
 #include "esphome/core/macros.h"
-#include "esphome/core/version.h"
 
 namespace esphome {
 namespace awox_mesh {
 
 static const char *const TAG = "awox.light";
-
-static constexpr uint32_t EFFECT_NONE = 0;
-// Effect indexes are 1-based, in the order passed to add_effects()
-static constexpr uint32_t EFFECT_COLOR_LOOP = 1;
-static constexpr uint32_t EFFECT_CANDLE = 2;
-
-static constexpr float MIN_MIREDS = 153.0f;
-static constexpr float MAX_MIREDS = 370.0f;
-static constexpr int MAX_TEMPERATURE = 0x7f;
-static constexpr int MIN_WHITE_BRIGHTNESS = 1;
-static constexpr int MAX_WHITE_BRIGHTNESS = 0x7f;
-static constexpr int MIN_COLOR_BRIGHTNESS = 0x0a;
-static constexpr int MAX_COLOR_BRIGHTNESS = 0x64;
-
-// All conversions below round-trip exactly (mesh -> float -> mesh), so a state reported by the
-// mesh that comes back through write_state() is recognised as unchanged and not sent again.
-
-static float white_brightness_to_float(int value) {
-  return (float) std::max(value, MIN_WHITE_BRIGHTNESS) / (float) MAX_WHITE_BRIGHTNESS;
-}
-
-static int float_to_white_brightness(float value) {
-  return std::clamp((int) std::lround(value * MAX_WHITE_BRIGHTNESS), MIN_WHITE_BRIGHTNESS, MAX_WHITE_BRIGHTNESS);
-}
-
-static float color_brightness_to_float(int value) {
-  constexpr int steps = MAX_COLOR_BRIGHTNESS - MIN_COLOR_BRIGHTNESS + 1;
-  return (float) (std::max(value, MIN_COLOR_BRIGHTNESS) - MIN_COLOR_BRIGHTNESS + 1) / (float) steps;
-}
-
-static int float_to_color_brightness(float value) {
-  constexpr int steps = MAX_COLOR_BRIGHTNESS - MIN_COLOR_BRIGHTNESS + 1;
-  return std::clamp((int) std::lround(value * steps) - 1 + MIN_COLOR_BRIGHTNESS, MIN_COLOR_BRIGHTNESS,
-                    MAX_COLOR_BRIGHTNESS);
-}
-
-static float temperature_to_mireds(int value) {
-  return MIN_MIREDS + (float) value * (MAX_MIREDS - MIN_MIREDS) / (float) MAX_TEMPERATURE;
-}
-
-static int mireds_to_temperature(float mireds) {
-  return std::clamp((int) std::lround((mireds - MIN_MIREDS) * MAX_TEMPERATURE / (MAX_MIREDS - MIN_MIREDS)), 0,
-                    MAX_TEMPERATURE);
-}
-
-// ESPHome scales colors so the brightest channel is 255, compare the mesh color the same way
-static bool same_color(const MeshDestination *destination, int red, int green, int blue) {
-  const int max = std::max({(int) destination->R, (int) destination->G, (int) destination->B});
-  if (max == 0)
-    return false;
-  return std::lround(destination->R * 255.0f / max) == red && std::lround(destination->G * 255.0f / max) == green &&
-         std::lround(destination->B * 255.0f / max) == blue;
-}
 
 bool AwoxMeshLight::has_color_() const { return this->device_type_ == DEVICE_TYPE_RGB; }
 
@@ -98,114 +44,71 @@ light::LightTraits AwoxMeshLight::get_traits() {
 void AwoxMeshLight::setup_state(light::LightState *state) {
   this->state_ = state;
   if (this->has_color_()) {
-#if ESPHOME_VERSION_CODE >= VERSION_CODE(2026, 11, 0)
     state->add_effects(this->effects_, std::size(this->effects_));
-#else
-    state->add_effects({this->effects_[0], this->effects_[1]});
-#endif
   }
 }
 
+EntityValues AwoxMeshLight::entity_values_(const light::LightColorValues &values, uint32_t effect) const {
+  EntityValues entity;
+  entity.on = values.is_on();
+  if (values.get_color_mode() == light::ColorMode::RGB) {
+    entity.mode = EntityColorMode::RGB;
+  } else if (values.get_color_mode() == light::ColorMode::COLOR_TEMPERATURE) {
+    entity.mode = EntityColorMode::WHITE;
+  }
+  entity.red = (uint8_t) std::lround(values.get_red() * 255.0f);
+  entity.green = (uint8_t) std::lround(values.get_green() * 255.0f);
+  entity.blue = (uint8_t) std::lround(values.get_blue() * 255.0f);
+  entity.temperature = mireds_to_temperature(values.get_color_temperature());
+  entity.brightness = values.get_brightness();
+  entity.effect = effect;
+  return entity;
+}
+
+LightTarget AwoxMeshLight::target_() const {
+  LightTarget target;
+  target.group = this->dest_ >= GROUP_DESTINATION;
+  if (this->destination_ != nullptr) {
+    target.reported = this->destination_->reported;
+    target.color_mode = this->destination_->color_mode;
+    target.red = this->destination_->R;
+    target.green = this->destination_->G;
+    target.blue = this->destination_->B;
+  }
+  return target;
+}
+
+// Called for every change of the entity, also when the values stay the same
+void AwoxMeshLight::update_state(light::LightState *state) {
+  this->gate_.changed(this->mesh_->started());
+  if (!this->mesh_->started())
+    this->baseline_ = this->entity_values_(state->current_values, state->get_current_effect_index());
+}
+
+// The whole of what is on is asked for, not only what changed: what the mesh really has may differ from what is shown
 void AwoxMeshLight::write_state(light::LightState *state) {
-  MeshDestination *destination = this->destination_;
-  if (!this->synced_ || destination == nullptr) {
-    ESP_LOGD(TAG, "[%d] State not reported by the mesh yet, not sending", this->dest_);
-    return;
-  }
   // Each step of a transition would be a mesh command, only send where it ends
-  if (state->is_transformer_active())
+  if (!this->gate_.command_pending() || state->is_transformer_active())
     return;
+  this->gate_.command_taken();
 
-  const light::LightColorValues &values = state->current_values;
-  const int dest = this->dest_;
+  const EntityValues values = this->entity_values_(state->current_values, state->get_current_effect_index());
+  const Command command = light_command(values, this->baseline_, this->target_());
+  this->baseline_ = values;
 
-  if (!values.is_on()) {
-    if (destination->state) {
-      destination->state = false;
-      destination->command_sent();
-      this->mesh_->set_power(dest, false);
-    }
-    this->last_published_ = destination->state_as_char();
-    return;
-  }
-
-  bool sent = false;
-  bool resend_color = false;
-  const uint32_t effect = state->get_current_effect_index();
-
-  if (effect == EFFECT_COLOR_LOOP && !destination->sequence_mode) {
-    destination->sequence_mode = true;
-    destination->candle_mode = false;
-    this->mesh_->set_sequence(dest, 0);
-    sent = true;
-  } else if (effect == EFFECT_CANDLE && !destination->candle_mode) {
-    destination->sequence_mode = false;
-    destination->candle_mode = true;
-    this->mesh_->set_candle_mode(dest);
-    sent = true;
-  } else if (effect == EFFECT_NONE && (destination->sequence_mode || destination->candle_mode)) {
-    // The bulb only leaves an effect when it gets a color or temperature again
-    destination->sequence_mode = false;
-    destination->candle_mode = false;
-    resend_color = true;
-  }
-
-  if (effect == EFFECT_NONE) {
-    if (values.get_color_mode() == light::ColorMode::RGB) {
-      const int red = (int) std::lround(values.get_red() * 255.0f);
-      const int green = (int) std::lround(values.get_green() * 255.0f);
-      const int blue = (int) std::lround(values.get_blue() * 255.0f);
-      if (resend_color || !destination->color_mode || !same_color(destination, red, green, blue)) {
-        destination->color_mode = true;
-        destination->R = red;
-        destination->G = green;
-        destination->B = blue;
-        this->mesh_->set_color(dest, red, green, blue);
-        sent = true;
-      }
-    } else if (values.get_color_mode() == light::ColorMode::COLOR_TEMPERATURE) {
-      const int temperature = mireds_to_temperature(values.get_color_temperature());
-      if (resend_color || destination->color_mode || temperature != destination->temperature) {
-        destination->color_mode = false;
-        destination->temperature = temperature;
-        this->mesh_->set_white_temperature(dest, temperature);
-        sent = true;
-      }
-    }
-  }
-
-  if (destination->color_mode) {
-    const int brightness = float_to_color_brightness(values.get_brightness());
-    if (brightness != destination->color_brightness) {
-      destination->color_brightness = brightness;
-      this->mesh_->set_color_brightness(dest, brightness);
-      sent = true;
-    }
-  } else {
-    const int brightness = float_to_white_brightness(values.get_brightness());
-    if (brightness != destination->white_brightness) {
-      destination->white_brightness = brightness;
-      this->mesh_->set_white_brightness(dest, brightness);
-      sent = true;
-    }
-  }
-
-  // Any of the commands above also turns the bulb on
-  if (!destination->state) {
-    destination->state = true;
-    if (!sent)
-      this->mesh_->set_power(dest, true);
-    sent = true;
-  }
-  if (sent)
-    destination->command_sent();
-
-  this->last_published_ = destination->state_as_char();
+  // The entity already shows what was asked for
+  this->gate_.begin_call();
+  this->mesh_->command(this->dest_, command);
+  this->gate_.end_call();
+  this->synced_ = true;
+  if (this->destination_ != nullptr)
+    this->last_published_ = this->destination_->state_as_char();
 }
 
 void AwoxMeshLight::publish_mesh_state() {
   MeshDestination *destination = this->destination_;
-  if (this->state_ == nullptr || destination == nullptr)
+  // A command not yet read would be overwritten
+  if (this->state_ == nullptr || destination == nullptr || !this->gate_.may_publish())
     return;
 
   const MeshDestinationState current = destination->state_as_char();
@@ -218,6 +121,12 @@ void AwoxMeshLight::publish_mesh_state() {
   // The mesh reports its state after every boot, nothing is worth writing to flash
   call.set_save(false);
   call.set_state(destination->state);
+
+  // Without a report only on and off are known, the entity keeps the rest
+  if (!destination->reported) {
+    this->publish_call_(call);
+    return;
+  }
 
   if (destination->color_mode && this->has_color_()) {
     call.set_color_mode(light::ColorMode::RGB);
@@ -239,11 +148,25 @@ void AwoxMeshLight::publish_mesh_state() {
     } else if (destination->candle_mode) {
       effect = EFFECT_CANDLE;
     }
-    if (effect != this->state_->get_current_effect_index())
+    if (effect != this->state_->get_current_effect_index()) {
       call.set_effect(effect);
+    }
   }
 
+  this->publish_call_(call);
+}
+
+void AwoxMeshLight::publish_call_(light::LightCall &call) {
+  this->gate_.begin_publish();
+  // A default transition would run in the loop and look like a command
+  const uint32_t transition = this->state_->get_default_transition_length();
+  this->state_->set_default_transition_length(0);
   call.perform();
+  this->state_->set_default_transition_length(transition);
+  this->gate_.end_publish();
+  // After a command given meanwhile, by an automation, the entity's values are that one's
+  if (!this->gate_.command_pending())
+    this->baseline_ = this->entity_values_(this->state_->remote_values, this->state_->get_current_effect_index());
 }
 
 }  // namespace awox_mesh

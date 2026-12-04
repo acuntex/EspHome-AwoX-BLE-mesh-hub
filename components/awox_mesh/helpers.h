@@ -1,7 +1,8 @@
 #pragma once
 
-#include <string>
 #include <bitset>
+#include <cstdio>
+#include <string>
 
 namespace esphome {
 namespace awox_mesh {
@@ -18,7 +19,7 @@ static std::string string_as_hex_string(std::string words) {
   std::string hex_string = "";
   for (char &_char : words) {
     char value[3];
-    sprintf(value, "%02X", _char);
+    snprintf(value, sizeof(value), "%02X", static_cast<unsigned char>(_char));
     hex_string += value;
     if (hex_string.size() > 2) {
       hex_string += ":";

@@ -3,13 +3,16 @@
 #ifdef USE_ESP32
 #include <cstring>
 #include <bitset>
-#include <deque>
 #include "esphome/core/component.h"
 #include "esphome/core/defines.h"
 #include "esphome/core/log.h"
 #include "esphome/components/esp32_ble_client/ble_client_base.h"
 #include "esphome/components/esp32_ble_tracker/esp32_ble_tracker.h"
 #include "device.h"
+
+#include "mesh_commands.h"
+#include "mesh_report.h"
+#include "mesh_sender.h"
 
 namespace esphome {
 namespace awox_mesh {
@@ -23,34 +26,6 @@ static std::string uuid_command_char = "00010203-0405-0607-0809-0a0b0c0d1912";
 /** UUID for Bluetooth GATT pairing characteristic */
 static std::string uuid_pair_char = "00010203-0405-0607-0809-0a0b0c0d1914";
 
-#define COMMAND_ONLINE_STATUS_REPORT 0xDC
-#define COMMAND_STATUS_REPORT 0xDB
-#define COMMAND_ADDRESS_REPORT 0xD8
-#define COMMAND_GROUP_ID_REPORT 0xD4
-
-#define C_REQUEST_STATUS 0xda
-#define C_POWER 0xd0
-#define C_COLOR 0xe2
-#define C_SEQUENCE 0xc8
-#define C_CANDLE_MODE 0xc9
-#define C_COLOR_BRIGHTNESS 0xf2
-#define C_WHITE_BRIGHTNESS 0xf1
-#define C_WHITE_TEMPERATURE 0xf0
-#define C_SEQUENCE_COLOR_DURATION 0xf5
-#define C_SEQUENCE_FADE_DURATION 0xf6
-#define COMMAND_ADDRESS 0xE0
-#define COMMAND_ADDRESS_REPORT_QUERY 0xE1
-#define COMMAND_DEVICE_INFO_QUERY 0xEA
-#define COMMAND_DEVICE_INFO_REPORT 0xEB
-#define COMMAND_GROUP_ID_QUERY 0xDD
-
-struct QueuedCommand {
-  int command;
-  std::string data;
-  int dest;
-  uint32_t queued_at;
-};
-
 struct FoundDevice;
 class AwoxMesh;
 
@@ -62,16 +37,10 @@ class MeshConnection : public esp32_ble_client::BLEClientBase {
   uint32_t last_send_command = 0;
   uint32_t command_debounce_time = 180;
 
-  std::deque<QueuedCommand> command_queue{};
-
   // True once the session key of the current link exists
   bool mesh_paired_ = false;
   uint32_t unpaired_since_ = 0;
 
-  void expire_commands();
-
-  // A command that could not be sent within this time is dropped instead of delivered late
-  uint32_t command_max_age_{20000};
   uint32_t pairing_timeout_{10000};
 
   std::function<void()> disconnect_callback;
@@ -107,8 +76,6 @@ class MeshConnection : public esp32_ble_client::BLEClientBase {
 
   void handle_packet(std::string &packet);
 
-  void queue_command(int command, const std::string &data, int dest = 0);
-
   void add_mesh_id(int mesh_id);
   void remove_mesh_id(int mesh_id);
   void clear_linked_mesh_ids();
@@ -122,7 +89,6 @@ class MeshConnection : public esp32_ble_client::BLEClientBase {
   }
 
  public:
-  void set_command_max_age(uint32_t age) { this->command_max_age_ = age; }
   void set_pairing_timeout(uint32_t timeout) { this->pairing_timeout_ = timeout; }
 
   void loop() override;
@@ -130,7 +96,7 @@ class MeshConnection : public esp32_ble_client::BLEClientBase {
   bool gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_if,
                            esp_ble_gattc_cb_param_t *param) override;
 
-  void set_address(uint64_t address);
+  void set_address(uint64_t address) override;
 
   void set_disconnect_callback(std::function<void()> &&f);
 
@@ -138,33 +104,11 @@ class MeshConnection : public esp32_ble_client::BLEClientBase {
 
   void request_status();
 
-  void set_power(int dest, bool state);
-
-  void set_color(int dest, int red, int green, int blue);
-
-  void set_color_brightness(int dest, int brightness);
-
-  void set_white_brightness(int dest, int brightness);
-
-  void set_white_temperature(int dest, int temp);
-
-  void set_sequence(int dest, int sequence);
-
-  void set_candle_mode(int dest);
-
-  void set_sequence_fade_duration(int dest, int duration);
-
-  void set_sequence_color_duration(int dest, int duration);
-
-  void request_status_update(int dest);
-
-  void request_device_info(Device *device);
-
-  void request_group_info(Device *device);
-
-  void request_power_measurement(int dest);
-
-  bool request_device_version(int dest);
+  // A link that can carry mesh packets
+  bool is_paired_link() { return this->connected() && this->mesh_paired_; }
+  // Such a link whose pause after the last packet is over
+  bool ready_to_send();
+  void send(const Packet &packet);
 
   void connect_to(FoundDevice *found_device);
 
@@ -181,7 +125,7 @@ class MeshConnection : public esp32_ble_client::BLEClientBase {
 
   std::string mesh_name = "";
   std::string mesh_password = "";
-  AwoxMesh *mesh_;
+  AwoxMesh *mesh_{nullptr};
 };
 
 }  // namespace awox_mesh

@@ -10,6 +10,7 @@
 #include "esphome/components/light/light_state.h"
 
 #include "mesh_destination.h"
+#include "light_command.h"
 #include "mesh_entity.h"
 
 namespace esphome {
@@ -34,19 +35,26 @@ class AwoxMeshLight : public light::LightOutput, public MeshEntity {
 
   light::LightTraits get_traits() override;
   void setup_state(light::LightState *state) override;
+  void update_state(light::LightState *state) override;
   void write_state(light::LightState *state) override;
 
   void publish_mesh_state() override;
 
  protected:
+  EntityValues entity_values_(const light::LightColorValues &values, uint32_t effect) const;
+  LightTarget target_() const;
+  void publish_call_(light::LightCall &call);
+
   bool has_color_() const;
   bool has_color_temperature_() const;
 
   const int device_type_;
   light::LightState *state_{nullptr};
-  // Commands are only sent once the mesh has reported the current state, so a restored or
-  // default state at boot never overrides what the bulb is actually doing.
+  // Set once the entity showed something of its own
   bool synced_{false};
+  ChangeGate gate_;
+  // What the entity had before a command, for destinations whose real state is not known
+  EntityValues baseline_{};
   MeshDestinationState last_published_{};
 
   AwoxMeshEffect color_loop_effect_{"Color loop"};
