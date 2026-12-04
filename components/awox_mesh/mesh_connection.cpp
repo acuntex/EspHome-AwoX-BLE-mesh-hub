@@ -220,6 +220,14 @@ bool MeshConnection::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
       break;
     }
 
+    case ESP_GATTC_WRITE_CHAR_EVT: {
+      // Writes with response: the only sign that the node did not take the pairing, the report switch or a command
+      if (param->write.conn_id == this->get_conn_id() && param->write.status != ESP_GATT_OK)
+        ESP_LOGW(TAG, "[%u] [%s] Write to handle %d rejected, status=%d", this->connection_index_, this->address_str_,
+                 param->write.handle, param->write.status);
+      break;
+    }
+
     case ESP_GATTC_READ_CHAR_EVT: {
       if (param->read.conn_id != this->get_conn_id())
         break;
@@ -246,6 +254,8 @@ bool MeshConnection::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
           {
             uint8_t enable = 0x01;
             this->notification_char->write_value(&enable, sizeof(enable), ESP_GATT_WRITE_TYPE_RSP);
+            // The next packet keeps the pause after it
+            this->last_send_command = esphome::millis();
           }
 
           // The mesh asks for the status when the first link comes up, a further one has to ask itself
