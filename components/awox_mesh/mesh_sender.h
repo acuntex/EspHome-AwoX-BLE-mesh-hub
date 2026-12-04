@@ -1,0 +1,83 @@
+// The one place that decides which packet leaves next: wishes of all destinations and a small queue of requests.
+// No ESPHome or ESP-IDF headers, so tests/unit can build it. Time as in mesh_intent.h.
+#pragma once
+
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <map>
+#include <string>
+
+#include "mesh_intent.h"
+
+namespace esphome {
+namespace awox_mesh {
+
+static constexpr int BROADCAST_DESTINATION = 0xffff;
+// Group addresses are the group id with this bit set
+static constexpr int GROUP_DESTINATION = 0x8000;
+
+// A packet before encryption
+struct Packet {
+  int dest = 0;
+  uint8_t command = 0;
+  std::string data;
+};
+
+enum class Request : uint8_t {
+  STATUS,
+  DEVICE_INFO,
+  GROUPS,
+  POWER_MEASUREMENT,
+  DEVICE_VERSION,
+  // Settings of the color loop, sent before the effect starts
+  FADE_DURATION,
+  COLOR_DURATION,
+};
+
+class MeshSender {
+ public:
+  explicit MeshSender(IntentSettings settings = {}) : settings_(settings) {}
+
+  // Where commands go to, reports come in and the shown state is read from. Created on first use.
+  DestinationIntent &destination(int dest);
+
+  // One waits per destination and kind, the newest argument counts. `argument` is for the durations.
+  void request(int dest, Request kind, uint8_t argument = 0);
+
+  // Whether any link can send. Call on changes.
+  void set_link_up(bool up);
+
+  // Ends wishes whose window is over. Call often.
+  void tick(uint32_t now);
+
+  // The next packet for a link that may send now, counted as sent. `can_take` says whether this link is the one for a
+  // destination. False when there is nothing for it. Call tick() with the same time first, or a wish whose window is
+  // over may still leave.
+  bool take(uint32_t now, const std::function<bool(int)> &can_take, Packet &packet);
+
+ protected:
+  struct Pending {
+    int dest;
+    Request kind;
+    uint8_t argument;
+  };
+
+  enum class Pass { FIRST_SEND, RESEND, ASK };
+
+  bool take_wish_(Pass pass, uint32_t now, const std::function<bool(int)> &can_take, Packet &packet);
+  void take_request_(std::deque<Pending>::iterator pending, uint32_t now, Packet &packet);
+  void status_sent_(int dest, uint32_t now);
+
+  IntentSettings settings_;
+  std::map<int, DestinationIntent> destinations_;
+  std::deque<Pending> requests_;
+  // Destinations take turns, the next one is looked for after this one
+  int last_served_ = -1;
+  bool link_up_ = false;
+  // After connecting, everything is asked once: what a remote did without a link was not seen
+  bool ask_all_ = false;
+};
+
+}  // namespace awox_mesh
+}  // namespace esphome

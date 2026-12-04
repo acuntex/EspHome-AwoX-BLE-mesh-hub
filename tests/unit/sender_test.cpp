@@ -1,0 +1,443 @@
+#include "check.h"
+#include "mesh_commands.h"
+#include "mesh_sender.h"
+
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+using esphome::awox_mesh::BROADCAST_DESTINATION;
+using esphome::awox_mesh::Command;
+using esphome::awox_mesh::Look;
+using esphome::awox_mesh::MeshSender;
+using esphome::awox_mesh::Packet;
+using esphome::awox_mesh::ReportValues;
+using esphome::awox_mesh::Request;
+
+static bool any(int) { return true; }
+
+static ReportValues white(bool on) {
+  ReportValues v;
+  v.state = on;
+  v.white_brightness = 80;
+  v.color_brightness = 50;
+  v.temperature = 30;
+  return v;
+}
+
+static Command power(bool on) {
+  Command c;
+  c.has_power = true;
+  c.power = on;
+  return c;
+}
+
+static Command brightness(uint8_t value) {
+  Command c = power(true);
+  c.has_brightness = true;
+  c.brightness = value;
+  return c;
+}
+
+static Command look(Look kind) {
+  Command c = power(true);
+  c.has_look = true;
+  c.look.kind = kind;
+  c.look.temperature = 40;
+  c.look.red = 1;
+  c.look.green = 2;
+  c.look.blue = 3;
+  return c;
+}
+
+static std::string bytes(std::initializer_list<int> values) {
+  std::string data;
+  for (int value : values)
+    data.push_back(static_cast<char>(value));
+  return data;
+}
+
+// Connected, the broadcast sent, each destination reported "on, white" at time 100
+static MeshSender connected(std::initializer_list<int> destinations) {
+  MeshSender s;
+  s.set_link_up(true);
+  Packet p;
+  s.take(0, any, p);
+  s.tick(100);
+  for (int dest : destinations)
+    s.destination(dest).report(white(true), 100);
+  return s;
+}
+
+static bool is(const Packet &p, int dest, int command, const std::string &data) {
+  return p.dest == dest && p.command == command && p.data == data;
+}
+
+static void test_nothing_without_a_command() {
+  MeshSender s = connected({1});
+  Packet p;
+  CHECK(!s.take(1000, any, p));
+}
+
+static void test_packets_of_the_fields() {
+  MeshSender s = connected({1, 2, 3, 4, 5});
+  Packet p;
+  s.destination(1).command(power(false), 1000);
+  CHECK(s.take(1000, any, p) && is(p, 1, C_POWER, bytes({0, 0, 0})));
+  s.destination(2).command(look(Look::COLOR), 1000);
+  CHECK(s.take(1000, any, p) && is(p, 2, C_COLOR, bytes({4, 1, 2, 3})));
+  s.destination(3).command(look(Look::WHITE), 1000);
+  CHECK(s.take(1000, any, p) && is(p, 3, C_WHITE_TEMPERATURE, bytes({40})));
+  s.destination(4).command(look(Look::COLOR_LOOP), 1000);
+  CHECK(s.take(1000, any, p) && is(p, 4, C_SEQUENCE, bytes({0})));
+  s.destination(5).command(look(Look::CANDLE), 1000);
+  CHECK(s.take(1000, any, p) && is(p, 5, C_CANDLE_MODE, bytes({0})));
+  CHECK(!s.take(1000, any, p));
+}
+
+static void test_brightness_opcode_follows_the_look() {
+  MeshSender s = connected({1, 2});
+  Packet p;
+  s.destination(1).command(brightness(60), 1000);
+  CHECK(s.take(1000, any, p) && is(p, 1, C_WHITE_BRIGHTNESS, bytes({60})));
+
+  ReportValues candle_on_color = white(true);
+  candle_on_color.candle_mode = true;
+  candle_on_color.color_mode = true;
+  s.destination(2).report(candle_on_color, 1000);
+  s.destination(2).command(brightness(61), 1000);
+  CHECK(s.take(1000, any, p) && is(p, 2, C_COLOR_BRIGHTNESS, bytes({61})));
+}
+
+static void test_only_the_newest_value_leaves() {
+  MeshSender s = connected({1});
+  Packet p;
+  s.destination(1).command(brightness(20), 1000);
+  s.destination(1).command(brightness(30), 1010);
+  CHECK(s.take(1020, any, p) && is(p, 1, C_WHITE_BRIGHTNESS, bytes({30})));
+  CHECK(!s.take(1200, any, p));
+  s.destination(1).command(brightness(40), 1300);
+  for (uint32_t now = 1300; now < 12000; now += 180) {
+    s.tick(now);
+    if (s.take(now, any, p) && p.command == C_WHITE_BRIGHTNESS)
+      CHECK(p.data == bytes({40}));
+  }
+}
+
+static void test_scene_over_13_panels() {
+  MeshSender s = connected({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13});
+  for (int dest = 1; dest <= 13; dest++) {
+    Command c = look(Look::COLOR);
+    c.has_brightness = true;
+    c.brightness = 70;
+    s.destination(dest).command(c, 1000);
+  }
+  // No report ever comes: every first send must leave before the first resend
+  std::set<std::pair<int, int>> seen;
+  std::vector<int> order;
+  bool resent_early = false;
+  Packet p;
+  // Slower than the debounce time, so the scene takes longer than the window
+  for (uint32_t now = 1000; now < 20000; now += 250) {
+    s.tick(now);
+    if (!s.take(now, any, p) || p.command == C_REQUEST_STATUS)
+      continue;
+    if (!seen.insert({p.dest, p.command}).second && seen.size() < 26)
+      resent_early = true;
+    order.push_back(p.dest);
+  }
+  CHECK(seen.size() == 26);
+  CHECK(!resent_early);
+  // Destinations take turns
+  CHECK(order.size() > 13 && order[0] != order[1] && order[12] == 13);
+}
+
+static void test_a_question_an_unsent_wish_waits_for_is_urgent() {
+  MeshSender s = connected({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13});
+  for (int dest = 1; dest <= 13; dest++) {
+    Command c = look(Look::COLOR);
+    c.has_brightness = true;
+    c.brightness = 70;
+    s.destination(dest).command(c, 1000);
+  }
+  Packet p;
+  CHECK(s.take(1000, any, p) && p.dest == 1);
+  // A report without a change: nothing more is sent to 1 before it was asked
+  s.destination(1).report(white(true), 1100);
+  int packets = 0;
+  uint32_t asked_at = 0;
+  for (uint32_t now = 1180; now < 8000 && asked_at == 0; now += 180) {
+    s.tick(now);
+    if (s.take(now, any, p) && p.dest == 1 && p.command == C_REQUEST_STATUS)
+      asked_at = now;
+    packets++;
+  }
+  // At its next turn, not after the whole scene
+  CHECK(asked_at != 0 && packets <= 13);
+}
+
+static void test_first_sends_before_resends_before_requests() {
+  MeshSender s = connected({1, 2});
+  Packet p;
+  s.destination(2).command(power(false), 1000);
+  s.take(1000, any, p);
+  s.destination(1).command(power(false), 1000);
+  s.take(1000, any, p);
+  // It is the turn of 2, which has a resend due, but the first send of 1 goes before it
+  s.request(7, Request::DEVICE_INFO);
+  s.destination(1).command(power(false), 4100);
+  s.tick(4100);
+  CHECK(s.take(4100, any, p) && p.dest == 1);
+  CHECK(s.take(4100, any, p) && p.dest == 2 && p.command == C_POWER);
+  CHECK(s.take(4100, any, p) && is(p, 7, COMMAND_DEVICE_INFO_QUERY, bytes({0x10, 0x00})));
+  CHECK(!s.take(4100, any, p));
+}
+
+static void test_resends_before_questions() {
+  MeshSender s = connected({1, 2});
+  Packet p;
+  // 2 is already on, so silence is answered with a question, not with another packet
+  s.destination(2).command(power(true), 1000);
+  s.take(1000, any, p);
+  s.destination(1).command(power(false), 1000);
+  s.take(1000, any, p);
+  s.tick(4100);
+  CHECK(s.take(4100, any, p) && p.dest == 1 && p.command == C_POWER);
+}
+
+static void test_a_lost_answer_after_connecting_does_not_cost_the_command() {
+  MeshSender s;
+  for (int dest = 1; dest <= 13; dest++)
+    s.destination(dest);
+  s.set_link_up(true);
+  Packet p;
+  s.take(0, any, p);
+  // 13 never answers the question asked after connecting
+  for (int dest = 1; dest <= 12; dest++)
+    s.destination(dest).report(white(true), 500);
+  for (int dest = 1; dest <= 13; dest++) {
+    Command c = look(Look::COLOR);
+    c.has_brightness = true;
+    c.brightness = 70;
+    s.destination(dest).command(c, 10000);
+  }
+  bool asked = false;
+  std::set<int> sent_to_13;
+  uint32_t answer_at = 0;
+  for (uint32_t now = 10000; now < 20000; now += 180) {
+    if (answer_at != 0 && now >= answer_at) {
+      s.destination(13).report(white(true), now);
+      answer_at = 0;
+    }
+    s.tick(now);
+    if (!s.take(now, any, p) || p.dest != 13)
+      continue;
+    if (p.command == C_REQUEST_STATUS && !asked) {
+      asked = true;
+      answer_at = now + 2000;
+    } else if (p.command != C_REQUEST_STATUS) {
+      sent_to_13.insert(p.command);
+    }
+  }
+  CHECK(asked);
+  CHECK(sent_to_13.size() == 2);
+}
+
+static void test_one_request_per_destination_and_kind() {
+  MeshSender s = connected({});
+  s.request(7, Request::FADE_DURATION, 1);
+  s.request(7, Request::GROUPS);
+  s.request(7, Request::FADE_DURATION, 2);
+  s.request(7, Request::GROUPS);
+  Packet p;
+  CHECK(s.take(1000, any, p) && is(p, 7, C_SEQUENCE_FADE_DURATION, bytes({2})));
+  CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_GROUP_ID_QUERY, bytes({0x0A, 0x01})));
+  CHECK(!s.take(1000, any, p));
+  s.request(7, Request::STATUS);
+  CHECK(s.take(1000, any, p) && is(p, 7, C_REQUEST_STATUS, bytes({0x10})));
+  s.request(7, Request::POWER_MEASUREMENT);
+  CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_DEVICE_INFO_QUERY, bytes({0x10, 0x13})));
+  s.request(7, Request::DEVICE_VERSION);
+  CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_DEVICE_INFO_QUERY, bytes({0x10, 0x02})));
+  s.request(7, Request::COLOR_DURATION, 3);
+  CHECK(s.take(1000, any, p) && is(p, 7, C_SEQUENCE_COLOR_DURATION, bytes({3})));
+}
+
+static void test_durations_go_before_their_effect() {
+  MeshSender s = connected({1});
+  s.request(1, Request::FADE_DURATION, 1);
+  s.request(1, Request::COLOR_DURATION, 2);
+  s.destination(1).command(look(Look::COLOR_LOOP), 1000);
+  Packet p;
+  CHECK(s.take(1000, any, p) && p.command == C_SEQUENCE_FADE_DURATION);
+  CHECK(s.take(1000, any, p) && p.command == C_SEQUENCE_COLOR_DURATION);
+  CHECK(s.take(1000, any, p) && p.command == C_SEQUENCE);
+}
+
+static void test_durations_stay_with_their_effect_among_others() {
+  MeshSender s = connected({1, 2});
+  for (int dest = 1; dest <= 2; dest++) {
+    s.request(dest, Request::FADE_DURATION, 1);
+    s.destination(dest).command(look(Look::COLOR_LOOP), 1000);
+  }
+  Packet p;
+  CHECK(s.take(1000, any, p) && p.dest == 1 && p.command == C_SEQUENCE_FADE_DURATION);
+  CHECK(s.take(1000, any, p) && p.dest == 1 && p.command == C_SEQUENCE);
+  CHECK(s.take(1000, any, p) && p.dest == 2 && p.command == C_SEQUENCE_FADE_DURATION);
+  CHECK(s.take(1000, any, p) && p.dest == 2 && p.command == C_SEQUENCE);
+}
+
+static void test_asks_what_is_true_when_the_window_ends() {
+  MeshSender s = connected({1});
+  Packet p;
+  s.destination(1).command(power(false), 1000);
+  s.take(1000, any, p);
+  s.tick(7000);
+  CHECK(s.take(7000, any, p) && is(p, 1, C_REQUEST_STATUS, bytes({0x10})));
+}
+
+static void test_one_status_question_answers_a_queued_request() {
+  MeshSender s = connected({1});
+  Packet p;
+  s.destination(1).command(power(false), 1000);
+  s.take(1000, any, p);
+  s.tick(7000);
+  s.request(1, Request::STATUS);
+  CHECK(s.take(7000, any, p) && p.command == C_REQUEST_STATUS);
+  CHECK(!s.take(7000, any, p));
+}
+
+static void test_a_group_packet_leaves_once_and_is_not_asked_for() {
+  MeshSender s;
+  s.set_link_up(true);
+  Packet p;
+  s.take(0, any, p);
+  s.destination(0x8003).command(power(false), 1000);
+  s.tick(1000);
+  CHECK(s.take(1000, any, p) && is(p, 0x8003, C_POWER, bytes({0, 0, 0})));
+  for (uint32_t now = 1180; now < 20000; now += 180) {
+    s.tick(now);
+    CHECK(!s.take(now, any, p));
+  }
+}
+
+static void test_dimming_a_color_group_alone_stays_color() {
+  MeshSender s;
+  s.set_link_up(true);
+  Packet p;
+  s.take(0, any, p);
+  s.destination(0x8003).command(look(Look::COLOR), 1000);
+  CHECK(s.take(1000, any, p) && p.command == C_COLOR);
+  Command dim = brightness(60);
+  dim.has_brightness_look = true;
+  dim.brightness_look = Look::COLOR;
+  s.destination(0x8003).command(dim, 2000);
+  CHECK(s.take(2000, any, p) && is(p, 0x8003, C_COLOR_BRIGHTNESS, bytes({60})));
+}
+
+// Fault: a group under an effect got the white brightness although the color one was meant
+static void test_dimming_a_group_under_an_effect_stays_color() {
+  MeshSender s;
+  s.set_link_up(true);
+  Packet p;
+  s.take(0, any, p);
+  s.destination(0x8003).command(look(Look::CANDLE), 1000);
+  CHECK(s.take(1000, any, p) && p.command == C_CANDLE_MODE);
+  Command dim = brightness(60);
+  dim.has_brightness_look = true;
+  dim.brightness_look = Look::COLOR;
+  s.destination(0x8003).command(dim, 2000);
+  CHECK(s.take(2000, any, p) && is(p, 0x8003, C_COLOR_BRIGHTNESS, bytes({60})));
+}
+
+static void test_status_of_all_first_after_connecting() {
+  MeshSender s;
+  Packet p;
+  s.destination(1).command(power(true), 1000);
+  s.destination(2).command(power(true), 1000);
+  s.set_link_up(true);
+  s.tick(1100);
+  CHECK(s.take(1100, any, p) && is(p, BROADCAST_DESTINATION, C_REQUEST_STATUS, bytes({0x10})));
+  // They are not asked one by one on top
+  CHECK(!s.take(1300, any, p));
+  s.destination(1).report(white(false), 1400);
+  s.destination(2).report(white(true), 1400);
+  CHECK(s.take(1500, any, p) && is(p, 1, C_POWER, bytes({1, 0, 0})));
+  CHECK(!s.take(1700, any, p));
+}
+
+static void test_after_a_link_gap_ask_before_sending() {
+  MeshSender s = connected({1});
+  Packet p;
+  s.set_link_up(false);
+  s.destination(1).command(power(false), 1000);
+  s.set_link_up(true);
+  s.tick(1100);
+  CHECK(s.take(1100, any, p) && p.dest == BROADCAST_DESTINATION);
+  CHECK(!s.take(1300, any, p));
+  s.destination(1).report(white(true), 1400);
+  CHECK(s.take(1500, any, p) && p.command == C_POWER);
+}
+
+static void test_links_take_only_their_destinations() {
+  MeshSender s = connected({1, 2});
+  s.destination(1).command(power(false), 1000);
+  s.destination(2).command(power(false), 1000);
+  s.request(1, Request::GROUPS);
+  Packet p;
+  auto only_two = [](int dest) { return dest == 2; };
+  CHECK(s.take(1000, only_two, p) && p.dest == 2);
+  CHECK(!s.take(1000, only_two, p));
+  CHECK(s.take(1000, any, p) && p.dest == 1);
+}
+
+static void test_a_question_long_unanswered_does_not_use_up_a_new_window() {
+  MeshSender s;
+  s.destination(1);
+  s.set_link_up(true);
+  Packet p;
+  // Never answered
+  s.take(0, any, p);
+  s.destination(1).command(power(false), 60000);
+  // The link is busy with others for longer than the window
+  for (uint32_t now = 60000; now <= 66000; now += 100)
+    s.tick(now);
+  CHECK(s.destination(1).has_open_wishes());
+  CHECK(s.take(66000, any, p) && p.command == C_REQUEST_STATUS && p.dest == 1);
+}
+
+static void test_waiting_for_a_link_runs_the_window() {
+  MeshSender s = connected({1});
+  s.destination(1).command(power(false), 1000);
+  s.set_link_up(false);
+  for (uint32_t now = 1000; now <= 6200; now += 100)
+    s.tick(now);
+  CHECK(!s.destination(1).has_open_wishes());
+  CHECK(s.destination(1).shown().power);
+}
+
+void run_sender_tests() {
+  test_nothing_without_a_command();
+  test_packets_of_the_fields();
+  test_brightness_opcode_follows_the_look();
+  test_only_the_newest_value_leaves();
+  test_scene_over_13_panels();
+  test_a_question_an_unsent_wish_waits_for_is_urgent();
+  test_first_sends_before_resends_before_requests();
+  test_resends_before_questions();
+  test_a_lost_answer_after_connecting_does_not_cost_the_command();
+  test_one_request_per_destination_and_kind();
+  test_durations_go_before_their_effect();
+  test_durations_stay_with_their_effect_among_others();
+  test_asks_what_is_true_when_the_window_ends();
+  test_one_status_question_answers_a_queued_request();
+  test_a_group_packet_leaves_once_and_is_not_asked_for();
+  test_dimming_a_color_group_alone_stays_color();
+  test_dimming_a_group_under_an_effect_stays_color();
+  test_status_of_all_first_after_connecting();
+  test_after_a_link_gap_ask_before_sending();
+  test_links_take_only_their_destinations();
+  test_a_question_long_unanswered_does_not_use_up_a_new_window();
+  test_waiting_for_a_link_runs_the_window();
+}

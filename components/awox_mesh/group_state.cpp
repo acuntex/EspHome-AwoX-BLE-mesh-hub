@@ -1,0 +1,65 @@
+#include "group_state.h"
+
+namespace esphome {
+namespace awox_mesh {
+
+static bool same_look_of(const ReportValues &a, const ReportValues &b) {
+  if (a.color_mode != b.color_mode || a.sequence_mode != b.sequence_mode || a.candle_mode != b.candle_mode)
+    return false;
+  if (a.color_mode)
+    return a.color_brightness == b.color_brightness && a.red == b.red && a.green == b.green && a.blue == b.blue;
+  return a.white_brightness == b.white_brightness && a.temperature == b.temperature;
+}
+
+GroupState combine_members(const std::vector<MemberState> &members) {
+  bool any_online = false;
+  for (const MemberState &member : members)
+    any_online = any_online || member.online;
+
+  GroupState group;
+  group.online = any_online;
+  bool first = true;
+  for (const MemberState &member : members) {
+    // An unreachable member keeps its last state and would hold the group "on" for ever
+    if (any_online && !member.online)
+      continue;
+    group.state = group.state || member.values.state;
+    group.reported = group.reported || member.reported;
+    if (first) {
+      first = false;
+      group.same_look = true;
+      group.values = member.values;
+    } else if (!same_look_of(group.values, member.values)) {
+      group.same_look = false;
+    }
+  }
+  group.reported = group.reported && group.same_look;
+  group.values.state = group.state;
+  return group;
+}
+
+ReportValues apply_command(ReportValues values, const Command &command) {
+  if (command.has_power)
+    values.state = command.power;
+  if (command.has_look) {
+    values.sequence_mode = command.look.kind == Look::COLOR_LOOP;
+    values.candle_mode = command.look.kind == Look::CANDLE;
+    if (command.look.kind == Look::WHITE) {
+      values.color_mode = false;
+      values.temperature = command.look.temperature;
+    } else if (command.look.kind == Look::COLOR) {
+      values.color_mode = true;
+      values.red = command.look.red;
+      values.green = command.look.green;
+      values.blue = command.look.blue;
+    }
+  }
+  if (command.has_brightness) {
+    const bool color = command.has_brightness_look ? command.brightness_look == Look::COLOR : values.color_mode;
+    (color ? values.color_brightness : values.white_brightness) = command.brightness;
+  }
+  return values;
+}
+
+}  // namespace awox_mesh
+}  // namespace esphome
