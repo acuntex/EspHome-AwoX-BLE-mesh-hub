@@ -76,7 +76,7 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   // One tick of the sender and one packet for each link that may send
   void send_next();
 
-  bool link_takes_(const MeshConnection *connection, int dest);
+  std::vector<LinkView> link_views_();
 
   // Brings the shown values of a device up to date and publishes a change
   void refresh(Device *device);
