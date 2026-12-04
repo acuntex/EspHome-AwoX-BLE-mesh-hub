@@ -22,6 +22,7 @@
 #include "mesh_entity.h"
 #include "mesh_connection.h"
 #include "group_state.h"
+#include "mesh_rules.h"
 #include "mesh_sender.h"
 #include "device.h"
 #include "group.h"
@@ -44,7 +45,6 @@ struct FoundDevice {
 
 class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component {
   uint32_t start;
-  uint32_t device_info_request_interval_ms = 5000;
 
   bool ready_to_connect = false;
 
@@ -76,7 +76,7 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   // One tick of the sender and one packet for each link that may send
   void send_next();
 
-  bool link_takes(const MeshConnection *connection, int dest);
+  bool link_takes_(const MeshConnection *connection, int dest);
 
   // Brings the shown values of a device up to date and publishes a change
   void refresh(Device *device);

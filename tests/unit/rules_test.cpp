@@ -1,0 +1,68 @@
+// Regression tests for faults of connection handling that were fixed before there was a way to test them
+#include "check.h"
+#include "mesh_rules.h"
+
+using namespace esphome::awox_mesh;
+
+static void test_the_link_that_has_a_device_sends_to_it() {
+  const std::vector<LinkView> links = {{true, {1, 2}}, {true, {3}}, {false, {4}}};
+  CHECK(link_takes(links, 0, 2) && !link_takes(links, 1, 2));
+  CHECK(link_takes(links, 1, 3) && !link_takes(links, 0, 3));
+  // Nobody paired has it: any link may
+  CHECK(link_takes(links, 0, 9) && link_takes(links, 1, 9));
+  CHECK(link_takes(links, 0, 4) && link_takes(links, 1, 4));
+  CHECK(link_takes(links, 0, 0xffff) && link_takes(links, 1, 0xffff));
+}
+
+static void test_of_overlapping_connections_the_smaller_one_goes() {
+  CHECK(overlapping_link_to_drop({1, 2}, {3}) == -1);
+  CHECK(overlapping_link_to_drop({1, 2, 3}, {3}) == 1);
+  CHECK(overlapping_link_to_drop({3}, {1, 2, 3}) == 0);
+  CHECK(overlapping_link_to_drop({1, 3}, {2, 3}) == 0);
+  CHECK(overlapping_link_to_drop({}, {}) == -1);
+}
+
+// Fault: another connection's stale link kept a device online, and dropping a doubled link took shared devices offline
+static void test_which_devices_go_offline_with_a_connection() {
+  CHECK((devices_lost({1, 2}, {2}, false) == std::vector<int>{1, 2}));
+  CHECK((devices_lost({1, 2}, {2}, true) == std::vector<int>{1}));
+  CHECK(devices_lost({}, {1}, false).empty());
+}
+
+// Fault: a device that can not be paired held the only slot again and again
+static void test_back_off_after_failed_attempts() {
+  CHECK(one_more_failure(0) == 1 && one_more_failure(5) == 6 && one_more_failure(6) == 6);
+  CHECK(may_connect_again(0, 0, true));
+  CHECK(!may_connect_again(1, 19999, true) && may_connect_again(1, 20000, true));
+  // Sooner while nothing else is connected
+  CHECK(!may_connect_again(1, 4999, false) && may_connect_again(1, 5000, false));
+  CHECK(!may_connect_again(6, 119999, true) && may_connect_again(6, 120000, true));
+}
+
+// Fault: a lost group report was never asked for again
+static void test_when_to_ask_a_device_again() {
+  CHECK(!device_info_due(false, false, 0, 0, 100000));  // never asked: the first request is not a repeat
+  CHECK(!device_info_due(false, false, 1, 1000, 6000));
+  CHECK(device_info_due(false, false, 1, 1000, 6001));
+  CHECK(device_info_due(false, true, 200, 1000, 6001));  // product unknown: keep asking
+  CHECK(device_info_due(true, false, 4, 1000, 6001));    // groups missing: a few times
+  CHECK(!device_info_due(true, false, 5, 1000, 6001));
+  CHECK(!device_info_due(true, true, 1, 1000, 6001));
+  // The clock wraps
+  CHECK(device_info_due(false, false, 1, 0xfffff000, 2000));
+}
+
+static void test_which_commands_a_group_command_replaces() {
+  CHECK((replaced_by_group_command(3, {1, 2}, {1, 2, 4}) == std::vector<int>{1, 2}));
+  CHECK((replaced_by_group_command(3, {}, {1, 2, 4}) == std::vector<int>{1, 2, 4}));
+  CHECK((replaced_by_group_command(0, {1}, {1, 2, 4}) == std::vector<int>{1, 2, 4}));
+}
+
+void run_rules_tests() {
+  test_the_link_that_has_a_device_sends_to_it();
+  test_of_overlapping_connections_the_smaller_one_goes();
+  test_which_devices_go_offline_with_a_connection();
+  test_back_off_after_failed_attempts();
+  test_when_to_ask_a_device_again();
+  test_which_commands_a_group_command_replaces();
+}

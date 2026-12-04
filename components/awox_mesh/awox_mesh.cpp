@@ -26,14 +26,6 @@ static bool id_in_vector(int mesh_id, const std::vector<int> &vector) {
   return position != vector.end();
 }
 
-static bool matching_mesh_ids(const std::vector<int> &vector1, const std::vector<int> &vector2) {
-  std::vector<int> result;
-
-  std::set_intersection(vector1.begin(), vector1.end(), vector2.begin(), vector2.end(), back_inserter(result));
-
-  return result.size() > 0;
-}
-
 float AwoxMesh::get_setup_priority() const { return setup_priority::AFTER_CONNECTION; }
 
 void AwoxMesh::register_connection(MeshConnection *connection) {
@@ -199,9 +191,8 @@ void AwoxMesh::loop() {
   }
 
   for (auto *device : this->mesh_devices_) {
-    if ((!device->identified || (!device->groups_known && device->info_requests < 5)) &&
-        device->device_info_requested > 0 &&
-        esphome::millis() - device->device_info_requested > this->device_info_request_interval_ms) {
+    if (device_info_due(device->identified, device->groups_known, device->info_requests, device->device_info_requested,
+                        esphome::millis())) {
       ESP_LOGD(TAG, "Request info again for %u", device->mesh_id);
       this->request_device_info(device);
     }
@@ -233,12 +224,11 @@ void AwoxMesh::disconnect_connections_with_overlapping_mesh_ids() {
 }
 
 void AwoxMesh::disconnect_connection_with_overlapping_mesh_ids(const int a, const int b) {
-  if (!matching_mesh_ids(this->connections_[a]->get_linked_mesh_ids(), this->connections_[b]->get_linked_mesh_ids())) {
+  const int which = overlapping_link_to_drop(this->connections_[a]->get_linked_mesh_ids(),
+                                             this->connections_[b]->get_linked_mesh_ids());
+  if (which < 0)
     return;
-  }
-  const bool drop_b =
-      this->connections_[a]->get_linked_mesh_ids().size() > this->connections_[b]->get_linked_mesh_ids().size();
-  const int drop = drop_b ? b : a;
+  const int drop = which == 0 ? a : b;
   ESP_LOGI(TAG, "Disconnect connection %u [%s] due to overlapping mesh_id's with other connection", drop,
            this->connections_[drop]->address_str());
   this->connections_[drop]->release_linked_mesh_ids(true);
@@ -302,8 +292,8 @@ FoundDevice *AwoxMesh::next_to_connect() {
 
   for (auto *found_device : this->found_devices_) {
     // Longer after every failed attempt: up to 2 minutes, but only 30 s while nothing else is connected
-    const uint32_t step = this->has_active_connection ? 20000u : 5000u;
-    if (found_device->failures > 0 && esphome::millis() - found_device->failed_at < found_device->failures * step)
+    if (!may_connect_again(found_device->failures, esphome::millis() - found_device->failed_at,
+                           this->has_active_connection))
       continue;
     if (!found_device->connected && found_device->rssi >= this->minimum_rssi) {
       // A second connection to the same device would re-pair it and break the first connection's session key
@@ -703,19 +693,16 @@ bool AwoxMesh::has_other_paired_link(const MeshConnection *exclude) {
   return false;
 }
 
-// A link that has the destination linked goes first, without one any link takes it
-bool AwoxMesh::link_takes(const MeshConnection *connection, int dest) {
-  if (dest == BROADCAST_DESTINATION)
-    return true;
-  bool linked_elsewhere = false;
-  for (auto *other : this->connections_) {
-    if (!other->is_paired_link() || !other->mesh_id_linked(dest))
-      continue;
+bool AwoxMesh::link_takes_(const MeshConnection *connection, int dest) {
+  std::vector<LinkView> links;
+  size_t self = 0;
+  for (size_t i = 0; i < this->connections_.size(); i++) {
+    auto *other = this->connections_[i];
     if (other == connection)
-      return true;
-    linked_elsewhere = true;
+      self = i;
+    links.push_back({other->is_paired_link(), other->get_linked_mesh_ids()});
   }
-  return !linked_elsewhere;
+  return link_takes(links, self, dest);
 }
 
 void AwoxMesh::send_next() {
@@ -733,7 +720,7 @@ void AwoxMesh::send_next() {
     if (!connection->ready_to_send())
       continue;
     Packet packet;
-    auto takes = [this, connection](int dest) { return this->link_takes(connection, dest); };
+    auto takes = [this, connection](int dest) { return this->link_takes_(connection, dest); };
     if (this->sender_.take(esphome::millis(), takes, packet))
       connection->send(packet);
   }
@@ -780,12 +767,18 @@ void AwoxMesh::command_group(int dest, const Command &command) {
       group = candidate;
   }
 
-  // The group command replaces whatever its members were still waiting for. Group 0 or members not known yet: any
-  // device may be addressed.
-  std::vector<Device *> members = group != nullptr && group_id != 0 ? group->get_devices() : this->mesh_devices_;
-  for (Device *device : members) {
-    this->sender_.destination(device->mesh_id).drop();
-    if (device->commanded)
+  // The group command replaces whatever its members were still waiting for
+  std::vector<int> members, all;
+  if (group != nullptr) {
+    for (Device *device : group->get_devices())
+      members.push_back(device->mesh_id);
+  }
+  for (Device *device : this->mesh_devices_)
+    all.push_back(device->mesh_id);
+  for (int mesh_id : replaced_by_group_command(group_id, members, all)) {
+    this->sender_.destination(mesh_id).drop();
+    Device *device = this->get_device(mesh_id);
+    if (device != nullptr && device->commanded)
       this->refresh(device);
   }
 
