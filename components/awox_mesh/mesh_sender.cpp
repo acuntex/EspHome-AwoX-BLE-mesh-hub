@@ -113,7 +113,7 @@ void MeshSender::request(int dest, Request kind, uint32_t argument) {
   for (Pending &pending : this->requests_) {
     // Schedules are asked slot by slot, each of them waits for itself
     if (pending.dest == dest && pending.kind == kind &&
-        (kind != Request::SCHEDULE_QUERY || pending.argument == argument)) {
+        ((kind != Request::SCHEDULE_QUERY && kind != Request::STORE_SCENE) || pending.argument == argument)) {
       pending.argument = argument;
       return;
     }
@@ -139,8 +139,20 @@ void MeshSender::set_duration(int dest, bool fade, uint32_t milliseconds) {
 
 void MeshSender::set_scene(int dest, uint8_t scene, bool store) {
   // Like every setting: not for some later time
-  if (this->link_up_)
-    this->request(dest, store ? Request::STORE_SCENE : Request::LOAD_SCENE, scene);
+  if (!this->link_up_)
+    return;
+  // A recalled scene replaces what was still wanted of the destination
+  if (!store)
+    this->destination(dest).drop();
+  this->request(dest, store ? Request::STORE_SCENE : Request::LOAD_SCENE, scene);
+}
+
+void MeshSender::command_given(int dest) {
+  for (auto it = this->requests_.begin(); it != this->requests_.end();) {
+    if (it->dest == dest && it->kind == Request::STORE_SCENE)
+      it->before_wishes = true;
+    it = it->dest == dest && it->kind == Request::LOAD_SCENE ? this->requests_.erase(it) : it + 1;
+  }
 }
 
 bool MeshSender::has_requests(int dest) const {
@@ -201,6 +213,14 @@ bool MeshSender::take_wish_(Pass pass, uint32_t now, const std::function<bool(in
     if (belongs != pass)
       continue;
     this->last_served_ = dest;
+    for (auto pending = this->requests_.begin(); pending != this->requests_.end(); ++pending) {
+      if (pending->dest == dest && pending->before_wishes) {
+        // Still this destination's turn afterwards
+        this->last_served_ = dest - 1;
+        this->take_request_(pending, now, packet);
+        return true;
+      }
+    }
     if (action == Action::REQUEST_STATUS) {
       packet = request_packet(dest, Request::STATUS, 0);
       this->status_sent_(dest, now);

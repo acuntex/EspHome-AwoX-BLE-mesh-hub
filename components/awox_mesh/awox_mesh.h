@@ -80,6 +80,9 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   void send_next();
 
   std::vector<LinkView> link_views_();
+  void scene_(int dest, int scene, bool store);
+  // Gives up the open commands of what a command or scene for a group replaces
+  void drop_group_members_(int dest);
 
   // Asks for what diagnostic sensors show and was not told yet
   void collect_diagnostics();
@@ -170,8 +173,8 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   // The data of the time packet, false while there is no clock or it is not set yet
   bool time_packet_data(std::string &data);
   // For lambdas: save what a device or group shows as scene `scene` in the lamps, or bring it back
-  void store_scene(int dest, int scene) { this->sender_.set_scene(dest, scene, true); }
-  void recall_scene(int dest, int scene) { this->sender_.set_scene(dest, scene, false); }
+  void store_scene(int dest, int scene) { this->scene_(dest, scene, true); }
+  void recall_scene(int dest, int scene) { this->scene_(dest, scene, false); }
   // Sets a duration of a device's color loop and asks for it again
   void set_duration(int dest, bool fade, uint32_t milliseconds);
   // A duration as the device told it
