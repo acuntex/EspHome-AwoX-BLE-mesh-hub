@@ -17,6 +17,7 @@ static constexpr uint8_t USER_DATA_POWER = 0x13;
 static constexpr uint8_t USER_DATA_COLOR_DURATION = 0x01;
 static constexpr uint8_t USER_DATA_FADE_DURATION = 0x02;
 static constexpr uint8_t USER_DATA_SCHEDULES = 0x07;
+static constexpr uint8_t USER_DATA_PRESENCE = 0x08;
 static constexpr uint8_t DEVICE_INFO_MARKER = 0x10;
 static constexpr uint8_t NO_GROUP = 0xFF;
 
@@ -84,10 +85,10 @@ Report decode_report(const uint8_t *packet, size_t size) {
         report.kind = packet[10] == USER_DATA_COLOR_DURATION ? ReportKind::COLOR_DURATION : ReportKind::FADE_DURATION;
         report.duration = static_cast<uint32_t>(word(packet[11], packet[12])) |
                           (static_cast<uint32_t>(word(packet[13], packet[14])) << 16);
-      } else if (packet[10] == USER_DATA_SCHEDULES) {
+      } else if (packet[10] == USER_DATA_SCHEDULES || packet[10] == USER_DATA_PRESENCE) {
         report.kind = ReportKind::SCHEDULES;
-        for (int i = 0; i < 4; i++)
-          report.raw[i] = packet[11 + i];
+        for (size_t i = 0; i < sizeof(report.raw); i++)
+          report.raw[i] = packet[10 + i];
       }
       break;
 

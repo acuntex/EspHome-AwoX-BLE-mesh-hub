@@ -35,7 +35,7 @@ enum class Request : uint8_t {
   // Diagnostics
   COLOR_DURATION_QUERY,
   FADE_DURATION_QUERY,
-  SCHEDULE_QUERY,
+  SCHEDULE_QUERY,  // the argument is a ScheduleSlot
   CLOCK_QUERY,
 };
 

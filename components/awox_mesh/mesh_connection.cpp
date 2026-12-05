@@ -528,11 +528,9 @@ void MeshConnection::handle_packet(std::string &packet) {
             device, Info::CLOCK,
             format_clock(report.year, report.month, report.day, report.hour, report.minute, report.second));
       } else if (report.kind == ReportKind::SCHEDULES) {
-        this->mesh_->set_info(device, Info::SCHEDULES, format_hex(report.raw, sizeof(report.raw)));
+        this->mesh_->on_schedule(device, report.raw, sizeof(report.raw));
       } else {
-        this->mesh_->set_info(device,
-                              report.kind == ReportKind::COLOR_DURATION ? Info::COLOR_DURATION : Info::FADE_DURATION,
-                              std::to_string(report.duration));
+        this->mesh_->on_duration(device, report.kind == ReportKind::FADE_DURATION, report.duration);
       }
       return;
 

@@ -27,12 +27,12 @@ Several fixes were found by reading the code and have not been seen failing on a
 | Time | not sent | **sent after pairing** (`E4`, local time) with [`time_id`](#time_id-id---optional) | As the app. Measured: the panels' clocks show it. |
 | Way into the mesh | any device with the address prefix | **not through remotes and sensors** (by the product id they advertise) | As the app; they sleep. Layout measured on panels only. |
 | Group report | 10 slots read | **8 slots** | A device has 8; reading more can invent groups. |
-| Color loop durations | 1 byte | **4 bytes** | As the app; longer durations were cut off. The hub does not set them yet. |
+| Color loop durations | 1 byte | **4 bytes** | As the app; longer durations were cut off. They can be set, see [Diagnostics](#diagnostics). |
 | `pairing_timeout` default | 10 s | **5 s** | As the app. |
 | Commands | queued per connection and sent once (queued commands expire) | **followed**: shown at once, sent again while nothing confirms them, newest wins, a remote or the app has priority | Here we go beyond the app, which sends once and assumes success: the mesh does not acknowledge commands. |
 | After connecting | status asked once | status asked, commands that waited are only sent if the state still differs | A remote may have been used meanwhile. |
 
-Not taken from the app: schedules, alarms, scenes, setting the group membership, "behaviour after power loss", firmware updates.
+Not taken from the app: color loop presets, changing schedules, alarms, scenes, setting the group membership, "behaviour after power loss", firmware updates.
 
 ### Diagnostics
 
@@ -40,14 +40,18 @@ Per entry in `devices`, `diagnostics: true` adds all of these as diagnostic enti
 
 | Key | Content | Source and limits |
 |---|---|---|
-| `firmware_version` | for example `2.2.6` | From the advertisement, which needs `esp32_ble_tracker: scan_parameters: active: true`; or from the device information of the connected node. The reading of the advertisement bytes is inferred from the values. |
-| `hardware_version`, `model`, `manufacturer` | `4.0`, `EPanel_450`, `AwoX` | Bluetooth device information, **only for the node the hub is connected to**. Others stay unknown until the hub connects to them once. |
+| `firmware_version` | for example `2.2.6` | From the advertisement, which needs `esp32_ble_tracker: scan_parameters: active: true`; or from the device information of the connected node. Layout as the app reads it, matched on a panel. |
+| `hardware_version` | `4.0` | From the same advertisement (active scan), or the device information of the connected node. |
+| `model` | `EPanel_450` | From the product id with the names of the app (our five panel types), or the device information of the connected node. |
+| `manufacturer` | `AwoX` | Bluetooth device information, **only for the node the hub is connected to**. |
 | `product_id`, `mac_address` | `0x25`, `A4:C1:...` | Mesh query. |
 | `mesh_groups` | `10, 12` or `none` | Mesh query. Often the rooms of the app. Asked until known; a change shows after a restart of the hub. |
-| `color_duration`, `fade_duration` | color loop settings, as stored (unit not verified, milliseconds assumed) | Mesh query, asked again every hour. |
+| `color_duration`, `fade_duration` | milliseconds, as the app uses them | Mesh query, asked again every hour. |
 | `device_clock` | `2026-12-05 09:32:04` | The device's own clock as it was when asked, once an hour. It does not tick in Home Assistant. |
-| `schedules` | raw bytes | Not decoded. Asked again every hour. |
+| `schedules` | for example `timer none, nightlight on 22:30, ..., presence off` | The slots the app asks for, read as the app does; week days, timer length and alarms are not shown. Asked again every hour. |
 | `signal_strength` | dBm | How strong the hub receives the advertisement, at most once a minute. The connected node does not advertise. |
+
+The color loop durations can also be set: `set_color_duration: {}` and `set_fade_duration: {}` add number entities (milliseconds). The app uses 8000 for a color and 2000 (smooth) or 0 for the fade.
 
 Already there before: `online`, and `power` and `voltage` of plugs. Our panels did not answer the queries for motion sensor, luminosity and power loss behaviour.
 
