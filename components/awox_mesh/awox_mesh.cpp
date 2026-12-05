@@ -1031,6 +1031,9 @@ void AwoxMesh::start_show_(const std::vector<int> &members, const std::vector<in
   // Still settling after the last show: its members would be forgotten
   if (this->disco_settling_)
     this->publish_held_back_();
+  // Kept from before a lost link, but no longer part of the show
+  for (const auto &left : take_outside(this->disco_before_, members))
+    this->restore_(left.first, restoring_command(left.second));
   for (int mesh_id : members) {
     // Still captured from before a lost link
     if (has_snapshot(this->disco_before_, mesh_id)) {

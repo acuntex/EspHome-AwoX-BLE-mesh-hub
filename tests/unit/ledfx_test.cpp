@@ -7,6 +7,7 @@ using esphome::awox_mesh::command_disarms;
 using esphome::awox_mesh::has_snapshot;
 using esphome::awox_mesh::keep_snapshot;
 using esphome::awox_mesh::ReportValues;
+using esphome::awox_mesh::take_outside;
 using esphome::awox_mesh::layout_members;
 using esphome::awox_mesh::LedReceiver;
 using esphome::awox_mesh::parse_layout;
@@ -180,7 +181,17 @@ static void test_colors_are_sent_again_after_an_outage() {
   CHECK(take(r, 2000).any);
 }
 
+// A kept state of a device the new show does not cover: it is given back at once, or a later restore would override
+// commands that no longer reach the show
+static void test_states_outside_the_new_show_are_taken_out() {
+  std::vector<std::pair<int, ReportValues>> before{{10, ReportValues{}}, {11, ReportValues{}}, {12, ReportValues{}}};
+  const auto outside = take_outside(before, {11, 99});
+  CHECK(outside.size() == 2 && outside[0].first == 10 && outside[1].first == 12);
+  CHECK(before.size() == 1 && before[0].first == 11);
+}
+
 void run_ledfx_tests() {
+  test_states_outside_the_new_show_are_taken_out();
   test_the_snapshot_survives_while_the_stream_lives();
   test_colors_are_sent_again_after_an_outage();
   test_a_command_to_the_layout_disarms();
