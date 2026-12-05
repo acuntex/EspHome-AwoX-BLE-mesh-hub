@@ -360,6 +360,34 @@ static void test_variants_and_scenes() {
   CHECK(!s.take(1800, any, p) || p.command != COMMAND_LOAD_SCENE);
 }
 
+// Fault: a scene recalled between commands overtook or was overtaken
+static void test_scenes_and_commands_keep_their_order() {
+  MeshSender s = connected({1});
+  Packet p;
+  // An unsent command is given up by a recall
+  s.destination(1).command(power(false), 1000);
+  s.set_scene(1, 2, false);
+  CHECK(s.take(1000, any, p) && p.command == COMMAND_LOAD_SCENE);
+  CHECK(!s.take(1200, any, p));
+  // A newer command cancels a recall that has not left
+  s.set_scene(1, 2, false);
+  s.command_given(1);
+  s.destination(1).command(power(false), 2000);
+  CHECK(s.take(2000, any, p) && p.command == C_POWER);
+  CHECK(!s.take(2200, any, p));
+  // What is to be stored is stored before a newer command changes it
+  s.set_scene(1, 3, true);
+  s.command_given(1);
+  s.destination(1).command(power(true), 3000);
+  CHECK(s.take(3000, any, p) && p.command == COMMAND_STORE_SCENE);
+  CHECK(s.take(3200, any, p) && p.command == C_POWER);
+  // Two scenes to store are two
+  s.set_scene(5, 1, true);
+  s.set_scene(5, 2, true);
+  CHECK(s.take(4000, any, p) && is(p, 5, COMMAND_STORE_SCENE, bytes({1})));
+  CHECK(s.take(4200, any, p) && is(p, 5, COMMAND_STORE_SCENE, bytes({2})));
+}
+
 static void test_durations_go_before_their_effect() {
   MeshSender s = connected({1});
   s.request(1, Request::FADE_DURATION, 1);
@@ -547,6 +575,7 @@ void run_sender_tests() {
   test_a_setting_without_a_link_is_dropped();
   test_whether_requests_of_a_destination_wait();
   test_variants_and_scenes();
+  test_scenes_and_commands_keep_their_order();
   test_durations_go_before_their_effect();
   test_durations_stay_with_their_effect_among_others();
   test_asks_what_is_true_when_the_window_ends();

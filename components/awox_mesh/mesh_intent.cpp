@@ -121,8 +121,6 @@ void DestinationIntent::command(const Command &command, uint32_t now) {
     return;
   }
   if (command.has_look) {
-    if (command.look.kind == Look::COLOR_LOOP)
-      this->preset_ = command.look.preset;
     // White and color have separate brightness values, a wish for the one does not apply to the other
     if (!command.has_brightness && decode_look(encode_look(this->shown().look)).kind != command.look.kind)
       this->wishes_[BRIGHTNESS].open = false;
@@ -420,6 +418,9 @@ void DestinationIntent::sent(Action action, uint32_t now) {
     this->unreported_++;
   this->last_packet_ = now;
 
+  // From here on a report of a running loop means this variant
+  if (field == LOOK && decode_look(this->wishes_[LOOK].value).kind == Look::COLOR_LOOP)
+    this->preset_ = decode_look(this->wishes_[LOOK].value).preset;
   auto mark = [now](Wish &wish) {
     wish.sent = true;
     wish.sent_at = now;

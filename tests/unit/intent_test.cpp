@@ -867,7 +867,31 @@ static void test_a_color_loop_variant_is_confirmed_by_the_loop_flag() {
   CHECK(d.next(2000) == Action::SEND_LOOK && d.shown().look.preset == 5);
 }
 
+// Fault: the new variant was assumed for reports before its packet had left, which looked like someone else
+static void test_a_report_before_the_variant_leaves() {
+  ReportValues loop = white(true);
+  loop.sequence_mode = true;
+  DestinationIntent d = lit();
+  Command c = power(true);
+  c.has_look = true;
+  c.look.kind = Look::COLOR_LOOP;
+  c.look.preset = 3;
+  d.command(c, 1000);
+  d.sent(Action::SEND_LOOK, 1000);
+  d.report(loop, 1200);
+  c.look.preset = 5;
+  d.command(c, 2000);
+  CHECK(!d.report(loop, 2100));
+  CHECK(d.next(2100) == Action::SEND_LOOK);
+  // Also not after a link gap, and the loop flag does not stand for the new variant there
+  d.link_lost();
+  d.tick(2200, true);
+  CHECK(!d.report(loop, 2300));
+  CHECK(d.next(2300) == Action::SEND_LOOK);
+}
+
 void run_intent_tests() {
+  test_a_report_before_the_variant_leaves();
   test_a_color_loop_variant_is_confirmed_by_the_loop_flag();
   test_a_late_report_of_the_packet_before_is_no_verdict();
   test_the_report_of_the_last_packet_without_a_change_is_one();
