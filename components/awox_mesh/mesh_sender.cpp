@@ -131,7 +131,10 @@ void MeshSender::set_duration(int dest, bool fade, uint32_t milliseconds) {
 
 bool MeshSender::has_requests(int dest) const {
   for (const Pending &pending : this->requests_) {
-    if (pending.dest == dest)
+    const bool diagnostic = pending.kind == Request::COLOR_DURATION_QUERY ||
+                            pending.kind == Request::FADE_DURATION_QUERY || pending.kind == Request::SCHEDULE_QUERY ||
+                            pending.kind == Request::CLOCK_QUERY;
+    if (pending.dest == dest && diagnostic)
       return true;
   }
   return false;
