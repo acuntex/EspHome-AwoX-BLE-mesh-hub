@@ -53,6 +53,10 @@ class MeshSender {
   // One waits per destination and kind, the newest argument counts. `argument` is for the durations.
   void request(int dest, Request kind, uint32_t argument = 0);
 
+  // Sets a duration of the color loop and asks for it afterwards
+  void set_duration(int dest, bool fade, uint32_t milliseconds);
+  bool has_requests(int dest) const;
+
   // Whether any link can send. Call on changes.
   void set_link_up(bool up);
 

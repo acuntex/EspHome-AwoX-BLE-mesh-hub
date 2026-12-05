@@ -30,6 +30,12 @@ accepts() {
 
 esphome config test-dim.yaml >/dev/null
 accepts "schedules:" "diagnostics: true"
+# a setting of the color loop on a light without colors
+sed "s/^      type: WHITE_TEMP$/      type: WHITE_TEMP\n      set_fade_duration: {}/" test-dim.yaml >"$variant"
+if ! esphome config "$variant" 2>&1 | grep -qF "needs a light of type RGB"; then
+  echo "accepted a duration setting without colors"
+  failed=1
+fi
 accepts "schedules:" 'diagnostics: "true"'
 rejects "'command_retries' has been removed" "command_retries: 2"
 rejects "'command_retry_delay' has been removed" "command_retry_delay: 3s"
