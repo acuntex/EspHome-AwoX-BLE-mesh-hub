@@ -422,6 +422,19 @@ static void test_a_command_to_one_lamp_keeps_the_recall_for_all() {
   CHECK(s.take(1200, any, p) && p.dest == 1 && p.command == C_POWER);
 }
 
+// As the app adds or removes one group, the others stay
+static void test_changing_one_group_of_a_device() {
+  MeshSender s = connected({});
+  Packet p;
+  CHECK(s.set_group(7, 200, true));
+  CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_SET_GROUP, bytes({1, 200, 0x80})));
+  CHECK(s.take(1200, any, p) && is(p, 7, COMMAND_GROUP_ID_QUERY, bytes({0x0A, 0x01})));
+  CHECK(s.set_group(7, 200, false));
+  CHECK(s.take(1400, any, p) && is(p, 7, COMMAND_SET_GROUP, bytes({0, 200, 0x80})));
+  s.set_link_up(false);
+  CHECK(!s.set_group(7, 200, true));
+}
+
 static void test_durations_go_before_their_effect() {
   MeshSender s = connected({1});
   s.request(1, Request::FADE_DURATION, 1);
@@ -612,6 +625,7 @@ void run_sender_tests() {
   test_scenes_and_commands_keep_their_order();
   test_a_scene_without_a_link_says_so_and_a_store_goes_before_any_wish();
   test_a_command_to_one_lamp_keeps_the_recall_for_all();
+  test_changing_one_group_of_a_device();
   test_durations_go_before_their_effect();
   test_durations_stay_with_their_effect_among_others();
   test_asks_what_is_true_when_the_window_ends();

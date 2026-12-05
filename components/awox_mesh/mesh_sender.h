@@ -30,6 +30,8 @@ enum class Request : uint8_t {
   GROUPS,
   POWER_MEASUREMENT,
   // Saves what a device shows as a scene, or brings it back
+  // The argument is the group, bit 8 set to add
+  SET_GROUP,
   STORE_SCENE,
   LOAD_SCENE,
   // Settings of the color loop, sent before the effect starts
@@ -58,6 +60,8 @@ class MeshSender {
 
   // Sets a duration of the color loop and asks for it afterwards
   void set_duration(int dest, bool fade, uint32_t milliseconds);
+  // Adds a device to one group or takes it out, then asks for its groups. False without a link.
+  bool set_group(int dest, uint8_t group, bool member);
   // False without a link, a scene is not sent later
   bool set_scene(int dest, uint8_t scene, bool store);
   // Before a command is handed to destination(): a recall not sent yet is off, a scene to store goes first

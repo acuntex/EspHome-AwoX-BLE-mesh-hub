@@ -31,5 +31,8 @@ GroupState combine_members(const std::vector<MemberState> &members);
 // What a group command changes of the values a group shows
 ReportValues apply_command(ReportValues values, const Command &command);
 
+// The command that brings a device back to these reported values
+Command restoring_command(const ReportValues &values);
+
 }  // namespace awox_mesh
 }  // namespace esphome

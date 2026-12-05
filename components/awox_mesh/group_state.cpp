@@ -61,5 +61,31 @@ ReportValues apply_command(ReportValues values, const Command &command) {
   return values;
 }
 
+Command restoring_command(const ReportValues &values) {
+  Command command;
+  command.has_power = true;
+  command.power = values.state;
+  if (!values.state)
+    return command;
+  command.has_look = true;
+  if (values.sequence_mode || values.candle_mode) {
+    command.look.kind = values.candle_mode ? Look::CANDLE : Look::COLOR_LOOP;
+    return command;
+  }
+  if (values.color_mode) {
+    command.look.kind = Look::COLOR;
+    command.look.red = values.red;
+    command.look.green = values.green;
+    command.look.blue = values.blue;
+  } else {
+    command.look.temperature = values.temperature;
+  }
+  command.has_brightness = true;
+  command.brightness = values.color_mode ? values.color_brightness : values.white_brightness;
+  command.has_brightness_look = true;
+  command.brightness_look = command.look.kind;
+  return command;
+}
+
 }  // namespace awox_mesh
 }  // namespace esphome
