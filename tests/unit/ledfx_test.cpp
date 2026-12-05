@@ -1,0 +1,132 @@
+#include <vector>
+
+#include "check.h"
+#include "ledfx.h"
+
+using esphome::awox_mesh::LedReceiver;
+using esphome::awox_mesh::parse_layout;
+
+// A DDP data packet as LedFx sends it: version 1 with push, RGB, default display
+static std::vector<uint8_t> ddp(const std::vector<uint8_t> &data, uint32_t offset = 0, uint8_t flags = 0x41) {
+  std::vector<uint8_t> p{flags, 1, 0x01, 1, 0, 0, static_cast<uint8_t>(offset >> 8), static_cast<uint8_t>(offset),
+                         static_cast<uint8_t>(data.size() >> 8), static_cast<uint8_t>(data.size())};
+  if (flags & 0x10)
+    p.insert(p.end(), {9, 9, 9, 9});
+  p.insert(p.end(), data.begin(), data.end());
+  return p;
+}
+
+static bool feed(LedReceiver &r, const std::vector<uint8_t> &p, uint32_t now) { return r.frame(p.data(), p.size(), now); }
+
+struct Sent {
+  bool any;
+  int dest;
+  int r, g, b;
+};
+
+static Sent take(LedReceiver &r, uint32_t now) {
+  int dest = 0;
+  uint8_t red = 0, green = 0, blue = 0;
+  const bool any = r.next(now, dest, red, green, blue);
+  return {any, dest, red, green, blue};
+}
+
+static void test_layouts_are_read_from_text() {
+  CHECK((parse_layout("g201, g202,20051") == std::vector<int>{32969, 32970, 20051}));
+  CHECK(parse_layout("").empty());
+  CHECK(parse_layout("g201,x").empty());
+  CHECK(parse_layout("12 13").empty());
+  CHECK(parse_layout("g0").empty());
+  CHECK(parse_layout("g255").empty());
+  CHECK(parse_layout("40000").empty());
+  CHECK(parse_layout("g201,,5").empty());
+}
+
+static void test_changed_pixels_take_turns_at_the_rate() {
+  LedReceiver r;
+  r.set_layout({10, 20});
+  r.set_rate(5);
+  CHECK(!r.streaming(1000) && !take(r, 1000).any);
+  CHECK(feed(r, ddp({1, 2, 3, 4, 5, 6}), 1000));
+  CHECK(r.streaming(1000));
+  Sent s = take(r, 1000);
+  CHECK(s.any && s.dest == 10 && s.r == 1 && s.g == 2 && s.b == 3);
+  CHECK(!take(r, 1199).any);
+  s = take(r, 1200);
+  CHECK(s.any && s.dest == 20 && s.r == 4 && s.b == 6);
+  CHECK(!take(r, 1400).any);  // nothing changed
+  // Only the latest frame counts, and only what changed is sent
+  feed(r, ddp({1, 2, 3, 7, 7, 7}), 1500);
+  feed(r, ddp({1, 2, 3, 8, 8, 8}), 1550);
+  s = take(r, 1600);
+  CHECK(s.any && s.dest == 20 && s.r == 8);
+  CHECK(!take(r, 1800).any);
+}
+
+static void test_no_destination_is_starved() {
+  LedReceiver r;
+  r.set_layout({10, 20, 30});
+  r.set_rate(10);
+  std::vector<int> order;
+  for (uint8_t i = 0; i < 6; i++) {
+    const uint32_t now = 1000 + i * 100;
+    feed(r, ddp({i, 0, 0, i, 1, 0, i, 2, 0}), now);
+    order.push_back(take(r, now).dest);
+  }
+  CHECK((order == std::vector<int>{10, 20, 30, 10, 20, 30}));
+}
+
+static void test_a_part_frame_and_extra_pixels() {
+  LedReceiver r;
+  r.set_layout({10, 20});
+  feed(r, ddp({9, 9, 9}, 3), 1000);  // second pixel only
+  Sent s = take(r, 1000);
+  CHECK(s.any && s.dest == 20);
+  CHECK(!take(r, 2000).any);  // the first one never came
+  feed(r, ddp({1, 1, 1, 9, 9, 9, 5, 5, 5}), 3000);
+  CHECK(take(r, 3000).dest == 10);
+  CHECK(!take(r, 4000).any);
+  // A timecode makes the header longer
+  feed(r, ddp({2, 2, 2}, 0, 0x51), 5000);
+  s = take(r, 5000);
+  CHECK(s.any && s.r == 2);
+}
+
+static void test_other_packets_are_ignored() {
+  LedReceiver r;
+  r.set_layout({10});
+  std::vector<uint8_t> good = ddp({1, 2, 3});
+  CHECK(!r.frame(good.data(), 9, 1000));                  // too short for a header
+  CHECK(!r.frame(good.data(), good.size() - 1, 1000));    // shorter than it says
+  CHECK(!feed(r, ddp({1, 2, 3}, 0, 0x01), 1000));         // no version
+  CHECK(!feed(r, ddp({1, 2, 3}, 0, 0x43), 1000));         // query
+  CHECK(!feed(r, ddp({1, 2, 3}, 0, 0x45), 1000));         // reply
+  CHECK(!feed(r, ddp({1, 2, 3}, 1), 1000));               // starts within a pixel
+  std::vector<uint8_t> config = good;
+  config[3] = 250;                                        // not the display
+  CHECK(!feed(r, config, 1000));
+  CHECK(!r.streaming(1000));
+}
+
+static void test_silence_ends_the_stream() {
+  LedReceiver r;
+  r.set_layout({10});
+  feed(r, ddp({1, 2, 3}), 0xFFFFF000u);
+  CHECK(r.streaming(0xFFFFF000u + 9999));
+  CHECK(!r.streaming(0xFFFFF000u + 10000));
+  CHECK(!take(r, 0xFFFFF000u + 10000).any);
+  // After a reset the same color is sent again
+  r.reset();
+  CHECK(!r.streaming(100));
+  feed(r, ddp({1, 2, 3}), 20000);
+  CHECK(take(r, 20000).any);
+}
+
+void run_ledfx_tests() {
+  test_layouts_are_read_from_text();
+  test_changed_pixels_take_turns_at_the_rate();
+  test_no_destination_is_starved();
+  test_a_part_frame_and_extra_pixels();
+  test_other_packets_are_ignored();
+  test_silence_ends_the_stream();
+}
