@@ -1041,7 +1041,9 @@ void AwoxMesh::start_show_(const std::vector<int> &members, const std::vector<in
       continue;
     }
     Device *device = this->get_device(mesh_id);
-    if (device == nullptr || !worth_capturing(device->reported))
+    if (device == nullptr ||
+        !worth_capturing(device->reported, device->online,
+                         device->offline_since == 0 ? UINT32_MAX : esphome::millis() - device->offline_since))
       continue;
     this->disco_before_.emplace_back(mesh_id, device->shown_values());
     this->sender_.destination(mesh_id).drop();

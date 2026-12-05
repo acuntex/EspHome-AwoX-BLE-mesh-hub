@@ -562,6 +562,8 @@ void MeshConnection::handle_packet(std::string &packet) {
     online_changed = true;
   }
 
+  if (device->online && !online)
+    device->offline_since = esphome::millis();
   device->online = online;
   // An offline report carries an arbitrary state (seen: "on" right after an "off" command), keep the last one.
   if (online)
