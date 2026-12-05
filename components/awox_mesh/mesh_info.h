@@ -25,6 +25,9 @@ enum class Info : uint8_t {
 };
 static constexpr size_t INFO_COUNT = static_cast<size_t>(Info::COUNT);
 
+// Whether this can change and is asked for again every hour
+bool asked_again(Info info);
+
 // Firmware version in the long advertisement (manufacturer data of company 0x0160, without the company id), as a
 // passive scan does not get it. Empty when the data is not that form.
 std::string advertised_firmware(const uint8_t *data, size_t size);

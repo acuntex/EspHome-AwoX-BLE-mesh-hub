@@ -19,7 +19,18 @@ rejects() {
   fi
 }
 
+# $1: what the validated config must contain, $2: line added to the first device
+accepts() {
+  sed "s/^      type: WHITE_TEMP$/      type: WHITE_TEMP\n      $2/" test-dim.yaml >"$variant"
+  if ! esphome config "$variant" 2>/dev/null | grep -qF -- "$1"; then
+    echo "missing '$1' with: $2"
+    failed=1
+  fi
+}
+
 esphome config test-dim.yaml >/dev/null
+accepts "schedules:" "diagnostics: true"
+accepts "schedules:" 'diagnostics: "true"'
 rejects "'command_retries' has been removed" "command_retries: 2"
 rejects "'command_retry_delay' has been removed" "command_retry_delay: 3s"
 rejects "'command_max_age' has been removed" "command_max_age: 20s"

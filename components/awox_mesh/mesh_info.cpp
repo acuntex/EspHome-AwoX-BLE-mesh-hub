@@ -9,6 +9,10 @@ namespace awox_mesh {
 static constexpr size_t LONG_ADVERT_WITH_FIRMWARE = 11;
 static constexpr uint8_t ADVERT_MARK = 0x10;
 
+bool asked_again(Info info) {
+  return info == Info::COLOR_DURATION || info == Info::FADE_DURATION || info == Info::CLOCK || info == Info::SCHEDULES;
+}
+
 std::string advertised_firmware(const uint8_t *data, size_t size) {
   if (size < LONG_ADVERT_WITH_FIRMWARE || data[1] != ADVERT_MARK)
     return "";

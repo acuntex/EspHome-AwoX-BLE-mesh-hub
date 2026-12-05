@@ -276,7 +276,7 @@ def _mesh_entity_schema(
                 raise cv.Invalid(f"'{key}' is not supported: {reason}", path=[key])
         # `name` names the sub-device; the entity itself has no name so HA shows the device name
         config[CONF_DEVICE_NAME] = config[CONF_NAME]
-        if config.get(CONF_DIAGNOSTICS) is True:
+        if CONF_DIAGNOSTICS in config and cv.boolean(config[CONF_DIAGNOSTICS]):
             for key in (CONF_SIGNAL_STRENGTH, *DIAGNOSTICS):
                 config.setdefault(key, {})
         config[CONF_NAME] = "None"
