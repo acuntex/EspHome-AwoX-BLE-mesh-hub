@@ -92,7 +92,14 @@ static void test_the_time_packet() {
   CHECK(data == std::string({static_cast<char>(0xEA), 0x07, 12, 5, 8, 30, 15}));
 }
 
+// Fault: a scene waiting for a member or its group was overtaken by a command to the other one
+static void test_which_destinations_a_command_touches() {
+  CHECK((touched_by_command(7, {}, {3, 9}) == std::vector<int>{7, 0x8003, 0x8009, 0x8000}));
+  CHECK((touched_by_command(0x8003, {1, 2}, {}) == std::vector<int>{0x8003, 1, 2}));
+}
+
 void run_rules_tests() {
+  test_which_destinations_a_command_touches();
   test_the_time_packet();
   test_the_packet_counter();
   test_remotes_and_sensors_are_no_way_into_the_mesh();

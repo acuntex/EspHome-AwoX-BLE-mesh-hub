@@ -48,5 +48,9 @@ bool may_be_entry(const uint8_t *data, size_t size);
 // Data of the packet that sets the clock of the devices, local time
 std::string time_data(int year, int month, int day, int hour, int minute, int second);
 
+// The destinations whose scenes a command overlaps: itself, for a group its members, for a device its groups and
+// group 0, which is everyone
+std::vector<int> touched_by_command(int dest, const std::vector<int> &members, const std::vector<int> &groups);
+
 }  // namespace awox_mesh
 }  // namespace esphome
