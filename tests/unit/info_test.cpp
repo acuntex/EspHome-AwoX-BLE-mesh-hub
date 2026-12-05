@@ -59,7 +59,17 @@ static void test_texts() {
   CHECK(format_product(0x25) == "0x25");
 }
 
+// Fault: once answered, durations and schedules were never asked again
+static void test_what_is_asked_again_every_hour() {
+  for (Info info : {Info::COLOR_DURATION, Info::FADE_DURATION, Info::CLOCK, Info::SCHEDULES})
+    CHECK(asked_again(info));
+  for (Info info : {Info::FIRMWARE, Info::HARDWARE, Info::MODEL, Info::MANUFACTURER, Info::PRODUCT, Info::MAC,
+                    Info::GROUPS})
+    CHECK(!asked_again(info));
+}
+
 void run_info_tests() {
+  test_what_is_asked_again_every_hour();
   test_durations_of_the_color_loop();
   test_the_clock_of_a_device();
   test_the_schedules_are_kept_as_bytes();
