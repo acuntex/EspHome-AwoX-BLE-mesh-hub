@@ -68,10 +68,13 @@ static Packet request_packet(int dest, Request kind, uint32_t argument) {
       packet.command = COMMAND_DEVICE_INFO_QUERY;
       packet.data = {0x10, 0x02};
       break;
-    case Request::SCHEDULE_QUERY:
+    case Request::SCHEDULE_QUERY: {
+      // The slots in the order of ScheduleSlot
+      static const char SLOTS[][2] = {{0x07, 0}, {0x07, 8}, {0x07, 1}, {0x07, 15}, {0x08, 0}};
       packet.command = COMMAND_DEVICE_INFO_QUERY;
-      packet.data = {0x10, 0x07};
+      packet.data = {0x10, SLOTS[argument % 5][0], SLOTS[argument % 5][1]};
       break;
+    }
     case Request::CLOCK_QUERY:
       packet.command = COMMAND_GET_TIME;
       packet.data = {0x10};
@@ -103,7 +106,9 @@ DestinationIntent &MeshSender::destination(int dest) {
 
 void MeshSender::request(int dest, Request kind, uint32_t argument) {
   for (Pending &pending : this->requests_) {
-    if (pending.dest == dest && pending.kind == kind) {
+    // Schedules are asked slot by slot, each of them waits for itself
+    if (pending.dest == dest && pending.kind == kind &&
+        (kind != Request::SCHEDULE_QUERY || pending.argument == argument)) {
       pending.argument = argument;
       return;
     }

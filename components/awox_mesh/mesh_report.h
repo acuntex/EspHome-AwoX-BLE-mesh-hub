@@ -19,7 +19,7 @@ enum class ReportKind {
   GROUPS,         // groups a device belongs to
   COLOR_DURATION,  // of the color loop
   FADE_DURATION,
-  SCHEDULES,  // not decoded, kept as bytes
+  SCHEDULES,  // one stored schedule, see decode_schedule()
   CLOCK,      // the device's own time
   UNKNOWN,
 };
@@ -57,8 +57,8 @@ struct Report {
   // CLOCK
   int year = 0;
   uint8_t month = 0, day = 0, hour = 0, minute = 0, second = 0;
-  // SCHEDULES
-  uint8_t raw[4] = {0, 0, 0, 0};
+  // SCHEDULES: from the sub type on
+  uint8_t raw[5] = {0, 0, 0, 0, 0};
   // GROUPS
   uint8_t groups[GROUP_SLOTS] = {};
   size_t group_count = 0;

@@ -693,6 +693,7 @@ void AwoxMesh::on_device_identified(Device *device) {
 
   device->identified = true;
   this->set_info(device, Info::PRODUCT, format_product(device->product_id));
+  this->set_info(device, Info::MODEL, model_of_product(device->product_id));
   this->set_info(device, Info::MAC, device->address_str());
 
   if (device->entity == nullptr)
@@ -756,6 +757,28 @@ bool AwoxMesh::time_packet_data(std::string &data) {
 #endif
 }
 
+void AwoxMesh::set_duration(int dest, bool fade, uint32_t milliseconds) {
+  this->sender_.request(dest, fade ? Request::FADE_DURATION : Request::COLOR_DURATION, milliseconds);
+  this->sender_.request(dest, fade ? Request::FADE_DURATION_QUERY : Request::COLOR_DURATION_QUERY);
+}
+
+void AwoxMesh::on_duration(Device *device, bool fade, uint32_t milliseconds) {
+  this->set_info(device, fade ? Info::FADE_DURATION : Info::COLOR_DURATION, std::to_string(milliseconds));
+  if (device->entity != nullptr)
+    device->entity->publish_duration(fade, milliseconds);
+}
+
+void AwoxMesh::on_schedule(Device *device, const uint8_t *data, size_t size) {
+  ScheduleSlot slot;
+  std::string text;
+  if (!decode_schedule(data, size, slot, text)) {
+    ESP_LOGD(TAG, "Schedule of device %d not understood: %s", device->mesh_id, format_hex(data, size).c_str());
+    return;
+  }
+  device->schedule_slots[static_cast<size_t>(slot)] = text;
+  this->set_info(device, Info::SCHEDULES, format_schedules(device->schedule_slots));
+}
+
 void AwoxMesh::set_info(Device *device, Info info, const std::string &value) {
   if (value.empty())
     return;
@@ -781,10 +804,6 @@ void AwoxMesh::collect_diagnostics() {
   if (new_hour)
     this->diagnostics_hour_ = esphome::millis();
 
-  static const std::pair<Info, Request> QUERIES[] = {{Info::COLOR_DURATION, Request::COLOR_DURATION_QUERY},
-                                                     {Info::FADE_DURATION, Request::FADE_DURATION_QUERY},
-                                                     {Info::CLOCK, Request::CLOCK_QUERY},
-                                                     {Info::SCHEDULES, Request::SCHEDULE_QUERY}};
   for (Device *device : this->mesh_devices_) {
     if (new_hour) {
       device->diagnostics_requests = 0;
@@ -792,14 +811,30 @@ void AwoxMesh::collect_diagnostics() {
         if (asked_again(static_cast<Info>(i)))
           device->info[i].clear();
       }
+      for (std::string &slot : device->schedule_slots)
+        slot.clear();
     }
     if (!device->online || device->entity == nullptr || device->diagnostics_requests >= 3)
       continue;
     bool asked = false;
-    for (const auto &query : QUERIES) {
-      if (device->entity->wants_info(query.first) && device->info[static_cast<size_t>(query.first)].empty()) {
-        this->sender_.request(device->mesh_id, query.second);
+    auto ask = [&](bool wanted, Info info, Request request) {
+      if (wanted && device->info[static_cast<size_t>(info)].empty()) {
+        this->sender_.request(device->mesh_id, request);
         asked = true;
+      }
+    };
+    const MeshEntity *entity = device->entity;
+    ask(entity->wants_info(Info::COLOR_DURATION) || entity->has_duration_number(false), Info::COLOR_DURATION,
+        Request::COLOR_DURATION_QUERY);
+    ask(entity->wants_info(Info::FADE_DURATION) || entity->has_duration_number(true), Info::FADE_DURATION,
+        Request::FADE_DURATION_QUERY);
+    ask(entity->wants_info(Info::CLOCK), Info::CLOCK, Request::CLOCK_QUERY);
+    if (entity->wants_info(Info::SCHEDULES)) {
+      for (size_t slot = 0; slot < SCHEDULE_SLOTS; slot++) {
+        if (device->schedule_slots[slot].empty()) {
+          this->sender_.request(device->mesh_id, Request::SCHEDULE_QUERY, slot);
+          asked = true;
+        }
       }
     }
     if (asked)
@@ -819,9 +854,12 @@ void AwoxMesh::on_advertisement(const esp32_ble_tracker::ESPBTDevice &advert) {
   }
   const auto company = esp32_ble_tracker::ESPBTUUID::from_uint16(0x0160);
   for (const auto &manufacturer_data : advert.get_manufacturer_datas()) {
-    if (manufacturer_data.uuid == company)
-      this->set_info(device, Info::FIRMWARE,
-                     advertised_firmware(manufacturer_data.data.data(), manufacturer_data.data.size()));
+    if (manufacturer_data.uuid != company)
+      continue;
+    this->set_info(device, Info::FIRMWARE,
+                   advertised_firmware(manufacturer_data.data.data(), manufacturer_data.data.size()));
+    this->set_info(device, Info::HARDWARE,
+                   advertised_hardware(manufacturer_data.data.data(), manufacturer_data.data.size()));
   }
 }
 

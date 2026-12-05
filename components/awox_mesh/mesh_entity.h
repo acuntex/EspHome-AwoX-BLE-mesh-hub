@@ -10,6 +10,9 @@
 #ifdef USE_SENSOR
 #include "esphome/components/sensor/sensor.h"
 #endif
+#ifdef USE_NUMBER
+#include "esphome/components/number/number.h"
+#endif
 #ifdef USE_BINARY_SENSOR
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #endif
@@ -56,6 +59,23 @@ class MeshEntity {
 #endif
   }
 
+#ifdef USE_NUMBER
+  void set_duration_number(bool fade, number::Number *number) { this->duration_numbers_[fade ? 1 : 0] = number; }
+#endif
+  bool has_duration_number(bool fade) const {
+#ifdef USE_NUMBER
+    return this->duration_numbers_[fade ? 1 : 0] != nullptr;
+#else
+    return false;
+#endif
+  }
+  void publish_duration(bool fade, uint32_t milliseconds) {
+#ifdef USE_NUMBER
+    if (this->has_duration_number(fade))
+      this->duration_numbers_[fade ? 1 : 0]->publish_state(milliseconds);
+#endif
+  }
+
 #ifdef USE_SENSOR
   void set_signal_sensor(sensor::Sensor *sensor) { this->signal_sensor_ = sensor; }
 #endif
@@ -87,6 +107,9 @@ class MeshEntity {
   AwoxMesh *const mesh_;
   const int dest_;
   MeshDestination *destination_{nullptr};
+#ifdef USE_NUMBER
+  number::Number *duration_numbers_[2]{};
+#endif
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *info_sensors_[INFO_COUNT]{};
 #endif
