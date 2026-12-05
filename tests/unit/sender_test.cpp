@@ -388,6 +388,28 @@ static void test_scenes_and_commands_keep_their_order() {
   CHECK(s.take(4200, any, p) && is(p, 5, COMMAND_STORE_SCENE, bytes({2})));
 }
 
+static void test_a_scene_without_a_link_says_so_and_a_store_goes_before_any_wish() {
+  MeshSender s = connected({1});
+  Packet p;
+  s.set_link_up(false);
+  CHECK(!s.set_scene(0x8003, 1, false));
+  s.set_link_up(true);
+  s.take(900, any, p);
+  s.destination(1).report(white(true), 950);
+  // A store for a group goes before the command of a member that was given later
+  CHECK(s.set_scene(0x8003, 1, true));
+  s.command_given(0x8003);
+  s.destination(1).command(power(false), 1000);
+  CHECK(s.take(1000, any, p) && p.command == COMMAND_STORE_SCENE);
+  CHECK(s.take(1200, any, p) && p.command == C_POWER);
+  // Asked again, a scene takes its place at the end
+  s.set_scene(5, 1, false);
+  s.set_scene(5, 2, true);
+  s.set_scene(5, 3, false);
+  CHECK(s.take(2000, any, p) && p.command == COMMAND_STORE_SCENE);
+  CHECK(s.take(2200, any, p) && is(p, 5, COMMAND_LOAD_SCENE, bytes({3})));
+}
+
 static void test_durations_go_before_their_effect() {
   MeshSender s = connected({1});
   s.request(1, Request::FADE_DURATION, 1);
@@ -576,6 +598,7 @@ void run_sender_tests() {
   test_whether_requests_of_a_destination_wait();
   test_variants_and_scenes();
   test_scenes_and_commands_keep_their_order();
+  test_a_scene_without_a_link_says_so_and_a_store_goes_before_any_wish();
   test_durations_go_before_their_effect();
   test_durations_stay_with_their_effect_among_others();
   test_asks_what_is_true_when_the_window_ends();
