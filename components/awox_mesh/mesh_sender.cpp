@@ -116,7 +116,9 @@ DestinationIntent &MeshSender::destination(int dest) {
 void MeshSender::request(int dest, Request kind, uint32_t argument) {
   for (Pending &pending : this->requests_) {
     // Schedules are asked slot by slot, each of them waits for itself
+    // Changes of different groups wait one by one
     if (pending.dest == dest && pending.kind == kind &&
+        (kind != Request::SET_GROUP || (pending.argument & 0xff) == (argument & 0xff)) &&
         ((kind != Request::SCHEDULE_QUERY && kind != Request::STORE_SCENE) || pending.argument == argument)) {
       pending.argument = argument;
       return;

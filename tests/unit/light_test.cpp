@@ -185,6 +185,35 @@ static void test_what_restores_a_device_after_a_disco() {
   CHECK(restoring_command(v).look.kind == Look::CANDLE && !restoring_command(v).has_brightness);
 }
 
+// Fault: the command that ended a disco got no restore underneath, the rainbow color stayed
+static void test_a_command_that_ends_a_disco_goes_on_top_of_the_restore() {
+  ReportValues before;
+  before.state = true;
+  before.temperature = 11;
+  before.white_brightness = 101;
+  Command on;
+  on.has_power = true;
+  on.power = true;
+  const Command kept = on_top_of(restoring_command(before), on);
+  CHECK(kept.power && kept.has_look && kept.look.temperature == 11 && kept.has_brightness && kept.brightness == 101);
+  Command dim = on;
+  dim.has_brightness = true;
+  dim.brightness = 20;
+  CHECK(on_top_of(restoring_command(before), dim).brightness == 20);
+  CHECK(on_top_of(restoring_command(before), dim).has_look);
+  Command red = on;
+  red.has_look = true;
+  red.look.kind = Look::COLOR;
+  red.look.red = 255;
+  // The brightness of another look does not apply to it
+  const Command colored = on_top_of(restoring_command(before), red);
+  CHECK(colored.look.kind == Look::COLOR && !colored.has_brightness);
+  Command off_command;
+  off_command.has_power = true;
+  const Command off_now = on_top_of(restoring_command(before), off_command);
+  CHECK(!off_now.power && !off_now.has_look && !off_now.has_brightness);
+}
+
 static void test_leaving_an_effect_sends_the_look_again() {
   const Command c = light_command(white(), with_effect(white(), EFFECT_CANDLE), known());
   CHECK(c.has_look && c.look.kind == Look::WHITE && c.has_brightness);
@@ -303,6 +332,7 @@ void run_light_tests() {
   test_effect_with_brightness_keeps_the_color_brightness();
   test_the_effects_for_color_loop_variants();
   test_what_restores_a_device_after_a_disco();
+  test_a_command_that_ends_a_disco_goes_on_top_of_the_restore();
   test_leaving_an_effect_sends_the_look_again();
   test_the_mesh_numbers_of_the_current_color_are_kept();
   test_a_dim_only_light_has_no_look();

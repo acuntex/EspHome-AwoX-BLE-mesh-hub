@@ -673,7 +673,8 @@ void AwoxMesh::sync_and_publish_group_state(Group *group) {
 
 void AwoxMesh::publish_state(MeshDestination *mesh_destination) {
   // The colors of a disco are not worth a state change each
-  if (this->in_disco_(mesh_destination->dest()))
+  const bool disco = this->disco_.running() || this->disco_settling_;
+  if (disco && id_in_vector(mesh_destination->dest(), this->disco_members_))
     return;
   ESP_LOGV(TAG, "Publish: %s", mesh_destination->state_as_string().c_str());
 
@@ -884,14 +885,34 @@ void AwoxMesh::refresh(Device *device) {
 void AwoxMesh::on_online_report(Device *device, const ReportValues &values) {
   device->reported = true;
   device->reported_values = values;
-  if (this->sender_.destination(device->mesh_id).report(values, esphome::millis()))
+  const bool disco = this->disco_.running() || this->disco_settling_;
+  if (!(disco && id_in_vector(device->mesh_id, this->disco_members_)) &&
+      this->sender_.destination(device->mesh_id).report(values, esphome::millis()))
     ESP_LOGI(TAG, "Device %d was changed by someone else, giving up the open command", device->mesh_id);
   this->apply_shown(device);
 }
 
 void AwoxMesh::command(int dest, const Command &command) {
-  if (this->in_disco_(dest))
-    this->end_disco_(dest);
+  if (!this->hits_disco_(dest)) {
+    this->command_(dest, command);
+    return;
+  }
+  this->end_disco_();
+  // For a group first the group packet, then what each member gets besides it
+  if (dest >= GROUP_DESTINATION) {
+    this->command_(dest, command);
+    this->restore_after_disco_(dest, &command);
+    return;
+  }
+  const bool restored = std::any_of(this->disco_before_.begin(), this->disco_before_.end(),
+                                    [dest](const std::pair<int, ReportValues> &member) { return member.first == dest; });
+  this->restore_after_disco_(dest, &command);
+  // Without a restore of its own, or one still waiting for a link, the command goes as it is
+  if (!restored || !this->disco_before_.empty())
+    this->command_(dest, command);
+}
+
+void AwoxMesh::command_(int dest, const Command &command) {
   if (dest >= GROUP_DESTINATION) {
     this->command_group(dest, command);
     return;
@@ -949,32 +970,38 @@ void AwoxMesh::set_group_(int mesh_id, int group, bool member) {
     ESP_LOGW(TAG, "No connection to the mesh, the group is not changed");
 }
 
+void AwoxMesh::sync_groups() {
+  for (Group *group : this->mesh_groups_)
+    this->sync_and_publish_group_state(group);
+}
+
 void AwoxMesh::forget_groups(Device *device) {
   for (Group *group : this->mesh_groups_)
     group->remove_device(device);
   device->clear_groups();
 }
 
-bool AwoxMesh::in_disco_(int dest) const {
-  if (!this->disco_.running())
-    return false;
-  if (dest == GROUP_DESTINATION || dest == GROUP_DESTINATION + this->disco_group_)
-    return true;
-  for (const auto &member : this->disco_before_) {
-    if (member.first == dest)
-      return true;
+std::vector<int> AwoxMesh::members_of_(int dest) const {
+  std::vector<int> members;
+  for (Group *group : this->mesh_groups_) {
+    if (GROUP_DESTINATION + group->group_id == dest) {
+      for (Device *device : group->get_devices())
+        members.push_back(device->mesh_id);
+    }
   }
-  return false;
+  return members;
+}
+
+bool AwoxMesh::hits_disco_(int dest) const {
+  if (!this->disco_.running() && this->disco_before_.empty())
+    return false;
+  return dest == GROUP_DESTINATION + this->disco_group_ || hits_any(dest, this->members_of_(dest), this->disco_members_);
 }
 
 void AwoxMesh::disco_start(int group_id) {
-  this->end_disco_(0);
-  Group *group = nullptr;
-  for (Group *candidate : this->mesh_groups_) {
-    if (candidate->group_id == group_id)
-      group = candidate;
-  }
-  if (group_id <= 0 || group == nullptr || group->get_devices().empty()) {
+  this->disco_stop();
+  const std::vector<int> members = this->members_of_(GROUP_DESTINATION + group_id);
+  if (group_id <= 0 || members.empty()) {
     ESP_LOGW(TAG, "No device is known in group %d, no disco", group_id);
     return;
   }
@@ -982,34 +1009,57 @@ void AwoxMesh::disco_start(int group_id) {
     ESP_LOGW(TAG, "No connection to the mesh, no disco");
     return;
   }
-  for (Device *device : group->get_devices()) {
-    if (!device->online || !device->reported)
+  for (int mesh_id : members) {
+    Device *device = this->get_device(mesh_id);
+    if (device == nullptr || !device->online || !device->reported)
       continue;
-    this->disco_before_.emplace_back(device->mesh_id, device->shown_values());
-    this->sender_.destination(device->mesh_id).drop();
+    this->disco_before_.emplace_back(mesh_id, device->shown_values());
+    this->sender_.destination(mesh_id).drop();
   }
+  this->disco_members_ = members;
   this->disco_group_ = group_id;
+  this->disco_settling_ = false;
   this->disco_.start(esphome::millis());
 }
 
-void AwoxMesh::end_disco_(int commanded) {
+void AwoxMesh::end_disco_() {
   if (!this->disco_.running())
     return;
   this->disco_.stop();
+  this->disco_ended_ = esphome::millis();
+  this->disco_settling_ = true;
+}
+
+void AwoxMesh::restore_after_disco_(int dest, const Command *command) {
+  // Without a link the wishes would run out: keep what to restore until there is one
+  if (this->disco_.running() || !this->has_other_paired_link(nullptr))
+    return;
   std::vector<std::pair<int, ReportValues>> before;
   before.swap(this->disco_before_);
+  const std::vector<int> members = this->members_of_(dest);
   for (const auto &member : before) {
-    if (member.first != commanded)
-      this->command(member.first, restoring_command(member.second));
+    Command restore = restoring_command(member.second);
+    if (command != nullptr && hits_any(dest, members, {member.first}))
+      restore = on_top_of(restore, *command);
+    this->command_(member.first, restore);
   }
 }
 
 void AwoxMesh::run_disco_() {
-  if (!this->disco_.running())
-    return;
   const uint32_t now = esphome::millis();
+  // Long enough for the reports of the last colors
+  if (this->disco_settling_ && now - this->disco_ended_ >= 1000) {
+    this->disco_settling_ = false;
+    if (this->disco_before_.empty())
+      this->disco_members_.clear();
+  }
+  if (!this->disco_.running()) {
+    if (!this->disco_before_.empty())
+      this->restore_after_disco_(0, nullptr);
+    return;
+  }
   if (this->disco_.expired(now) || !this->has_other_paired_link(nullptr)) {
-    this->end_disco_(0);
+    this->disco_stop();
     return;
   }
   uint8_t red, green, blue;
@@ -1030,6 +1080,16 @@ void AwoxMesh::scene_(int dest, int scene, bool store) {
   if (scene < 0 || scene > 255) {
     ESP_LOGW(TAG, "Scene numbers are 0 to 255, not %d", scene);
     return;
+  }
+  if (this->hits_disco_(dest)) {
+    this->end_disco_();
+    // A store would save a color of the disco
+    if (store) {
+      this->restore_after_disco_(0, nullptr);
+      ESP_LOGW(TAG, "Scene %d is not stored: the disco was running", scene);
+      return;
+    }
+    this->restore_after_disco_(0, nullptr);
   }
   if (!this->sender_.set_scene(dest, scene, store)) {
     ESP_LOGW(TAG, "No connection to the mesh, scene %d is ignored", scene);
