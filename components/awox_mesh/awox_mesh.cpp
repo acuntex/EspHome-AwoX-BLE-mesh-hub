@@ -870,6 +870,15 @@ void AwoxMesh::on_advertisement(const esp32_ble_tracker::ESPBTDevice &advert) {
   }
 }
 
+void AwoxMesh::measure_color(int dest, int red, int green, int blue) {
+  for (auto *connection : this->connections_) {
+    if (connection->is_paired_link()) {
+      connection->send({dest, 0xE2, {0x04, static_cast<char>(red), static_cast<char>(green), static_cast<char>(blue)}});
+      return;
+    }
+  }
+}
+
 void AwoxMesh::apply_shown(Device *device) {
   device->set_shown(this->sender_.destination(device->mesh_id).overlay(device->reported_values));
 }
