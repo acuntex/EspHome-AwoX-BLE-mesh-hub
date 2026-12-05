@@ -67,6 +67,66 @@ From a lambda, `id(mesh).add_to_group(mesh_id, group)` and `remove_from_group(me
 
 **LedFx (DDP).** The hub can take colors from LedFx like a very short LED strip. Add a `udp` listener on port 4048 that hands packets to `id(mesh).ledfx_packet(data.data(), data.size())`, choose a layout with `set_ledfx_layout("g201, g202, 20051")` (one pixel per entry, `g` is a mesh group, a plain number a device) and arm it with `ledfx_start()`. In LedFx add a DDP device with the hub's address and as many pixels as the layout has entries. `set_ledfx_rate(5)` is the number of packets per second for all entries together (1 to 20); only changed colors are sent and nothing is repeated, so a lost packet stays lost until that color changes. The panels are taken over while frames arrive and restored after 10 s of silence. A command that reaches one of them, also during a pause, or a disco disarms it; `ledfx_stop()` does too. It also switches itself off when a group of the layout has no known device. Devices that report their group only after the stream started are not restored. While it streams, entities of the panels are not updated and no scene is stored, as with the disco. Only color is used, and anyone on the network can send frames while it is armed. Measured with single color packets to nine panels: at 5 per second all kept up, at 10 only five confirmed their last color.
 
+Layout examples (group numbers and mesh ids are made up for a house with two floors):
+
+| Layout | `set_ledfx_layout` | Pixels in LedFx |
+|---|---|---|
+| One color for everything | `"g200"` | 1 |
+| One color per floor | `"g201, g202"` | 2 |
+| Every panel on its own | `"1001, 1002, 1003, 1004"` | 4 |
+| Mixed: a floor and a single panel | `"g201, 1004"` | 2 |
+
+With all of them selectable in Home Assistant, and one port per layout so LedFx can have a device for each (it refuses two devices with the same address and port):
+
+```yaml
+awox_mesh:
+  id: mesh
+
+udp:
+  - id: ddp_one
+    port: 4048
+    on_receive:
+      - lambda: id(mesh).ledfx_packet(data.data(), data.size());
+  - id: ddp_floors
+    port: 4049
+    on_receive:
+      - lambda: id(mesh).ledfx_packet(data.data(), data.size());
+  - id: ddp_single
+    port: 4050
+    on_receive:
+      - lambda: id(mesh).ledfx_packet(data.data(), data.size());
+
+select:
+  - platform: template
+    id: ledfx_layout
+    name: LedFx layout
+    optimistic: true
+    restore_value: true
+    options: ["One color", "Floors", "Single panels"]
+    initial_option: "One color"
+    on_value:
+      - lambda: |-
+          if (x == "One color") {
+            id(mesh).set_ledfx_layout("g200");
+          } else if (x == "Floors") {
+            id(mesh).set_ledfx_layout("g201, g202");
+          } else {
+            id(mesh).set_ledfx_layout("1001, 1002, 1003, 1004");
+          }
+
+switch:
+  - platform: template
+    name: LedFx
+    restore_mode: DISABLED
+    lambda: return id(mesh).ledfx_running();
+    turn_on_action:
+      - lambda: id(mesh).ledfx_start();
+    turn_off_action:
+      - lambda: id(mesh).ledfx_stop();
+```
+
+The ports only keep LedFx's devices apart; the hub uses the selected layout whichever port a frame arrives on.
+
 Not taken from the app: its disco mode (the phone sends the colors from its microphone), "behaviour after power loss" (offered from firmware 2.6.0, our panels have 2.2.6), changing schedules and alarms, mesh name and addresses, resetting, firmware updates.
 
 ### Diagnostics
