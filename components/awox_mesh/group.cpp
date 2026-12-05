@@ -39,6 +39,10 @@ std::string Group::state_as_string() {
 
 std::vector<Device *> Group::get_devices() { return this->devices_; }
 
+void Group::remove_device(Device *device) {
+  this->devices_.erase(std::remove(this->devices_.begin(), this->devices_.end(), device), this->devices_.end());
+}
+
 void Group::add_device(Device *device) {
   auto found = std::find_if(this->devices_.begin(), this->devices_.end(),
                             [device](const Device *_f) { return _f->mesh_id == device->mesh_id; });

@@ -79,6 +79,10 @@ static Packet request_packet(int dest, Request kind, uint32_t argument) {
       packet.command = COMMAND_GET_TIME;
       packet.data = {0x10};
       break;
+    case Request::SET_GROUP:
+      packet.command = COMMAND_SET_GROUP;
+      packet.data = {static_cast<char>((argument >> 8) & 1), static_cast<char>(argument & 0xff), static_cast<char>(0x80)};
+      break;
     case Request::STORE_SCENE:
     case Request::LOAD_SCENE:
       packet.command = kind == Request::STORE_SCENE ? COMMAND_STORE_SCENE : COMMAND_LOAD_SCENE;
@@ -123,7 +127,7 @@ void MeshSender::request(int dest, Request kind, uint32_t argument) {
 
 static bool is_setting(Request kind) {
   return kind == Request::FADE_DURATION || kind == Request::COLOR_DURATION || kind == Request::STORE_SCENE ||
-         kind == Request::LOAD_SCENE;
+         kind == Request::LOAD_SCENE || kind == Request::SET_GROUP;
 }
 
 void MeshSender::set_duration(int dest, bool fade, uint32_t milliseconds) {
@@ -135,6 +139,14 @@ void MeshSender::set_duration(int dest, bool fade, uint32_t milliseconds) {
   if (this->link_up_)
     this->request(dest, fade ? Request::FADE_DURATION : Request::COLOR_DURATION, milliseconds);
   this->request(dest, query);
+}
+
+bool MeshSender::set_group(int dest, uint8_t group, bool member) {
+  if (!this->link_up_)
+    return false;
+  this->request(dest, Request::SET_GROUP, group | (member ? 0x100 : 0));
+  this->request(dest, Request::GROUPS);
+  return true;
 }
 
 bool MeshSender::set_scene(int dest, uint8_t scene, bool store) {

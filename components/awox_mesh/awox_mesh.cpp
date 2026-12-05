@@ -150,6 +150,7 @@ void AwoxMesh::loop() {
   // Every component is set up by now
   this->started_ = true;
 
+  this->run_disco_();
   this->send_next();
 
   if (!ready_to_connect && this->start_up_delay_done()) {
@@ -671,6 +672,9 @@ void AwoxMesh::sync_and_publish_group_state(Group *group) {
 }
 
 void AwoxMesh::publish_state(MeshDestination *mesh_destination) {
+  // The colors of a disco are not worth a state change each
+  if (this->in_disco_(mesh_destination->dest()))
+    return;
   ESP_LOGV(TAG, "Publish: %s", mesh_destination->state_as_string().c_str());
 
   if (mesh_destination->entity != nullptr)
@@ -886,6 +890,8 @@ void AwoxMesh::on_online_report(Device *device, const ReportValues &values) {
 }
 
 void AwoxMesh::command(int dest, const Command &command) {
+  if (this->in_disco_(dest))
+    this->end_disco_(dest);
   if (dest >= GROUP_DESTINATION) {
     this->command_group(dest, command);
     return;
@@ -930,6 +936,93 @@ void AwoxMesh::drop_group_members_(int dest) {
     Device *device = this->get_device(mesh_id);
     if (device != nullptr && device->commanded)
       this->refresh(device);
+  }
+}
+
+void AwoxMesh::set_group_(int mesh_id, int group, bool member) {
+  // Group 0 and 255 are not to be touched: every device, and the empty slot
+  if (mesh_id <= 0 || mesh_id >= GROUP_DESTINATION || group <= 0 || group >= 255) {
+    ESP_LOGW(TAG, "Not changing group %d of device %d", group, mesh_id);
+    return;
+  }
+  if (!this->sender_.set_group(mesh_id, group, member))
+    ESP_LOGW(TAG, "No connection to the mesh, the group is not changed");
+}
+
+void AwoxMesh::forget_groups(Device *device) {
+  for (Group *group : this->mesh_groups_)
+    group->remove_device(device);
+  device->clear_groups();
+}
+
+bool AwoxMesh::in_disco_(int dest) const {
+  if (!this->disco_.running())
+    return false;
+  if (dest == GROUP_DESTINATION || dest == GROUP_DESTINATION + this->disco_group_)
+    return true;
+  for (const auto &member : this->disco_before_) {
+    if (member.first == dest)
+      return true;
+  }
+  return false;
+}
+
+void AwoxMesh::disco_start(int group_id) {
+  this->end_disco_(0);
+  Group *group = nullptr;
+  for (Group *candidate : this->mesh_groups_) {
+    if (candidate->group_id == group_id)
+      group = candidate;
+  }
+  if (group_id <= 0 || group == nullptr || group->get_devices().empty()) {
+    ESP_LOGW(TAG, "No device is known in group %d, no disco", group_id);
+    return;
+  }
+  if (!this->has_other_paired_link(nullptr)) {
+    ESP_LOGW(TAG, "No connection to the mesh, no disco");
+    return;
+  }
+  for (Device *device : group->get_devices()) {
+    if (!device->online || !device->reported)
+      continue;
+    this->disco_before_.emplace_back(device->mesh_id, device->shown_values());
+    this->sender_.destination(device->mesh_id).drop();
+  }
+  this->disco_group_ = group_id;
+  this->disco_.start(esphome::millis());
+}
+
+void AwoxMesh::end_disco_(int commanded) {
+  if (!this->disco_.running())
+    return;
+  this->disco_.stop();
+  std::vector<std::pair<int, ReportValues>> before;
+  before.swap(this->disco_before_);
+  for (const auto &member : before) {
+    if (member.first != commanded)
+      this->command(member.first, restoring_command(member.second));
+  }
+}
+
+void AwoxMesh::run_disco_() {
+  if (!this->disco_.running())
+    return;
+  const uint32_t now = esphome::millis();
+  if (this->disco_.expired(now) || !this->has_other_paired_link(nullptr)) {
+    this->end_disco_(0);
+    return;
+  }
+  uint8_t red, green, blue;
+  if (!this->disco_.next(now, red, green, blue))
+    return;
+  for (auto *connection : this->connections_) {
+    if (connection->is_paired_link()) {
+      // Past the pause between commands: those keep their turn
+      connection->write_command(C_COLOR, {0x04, static_cast<char>(red), static_cast<char>(green),
+                                          static_cast<char>(blue)},
+                                GROUP_DESTINATION + this->disco_group_);
+      return;
+    }
   }
 }
 

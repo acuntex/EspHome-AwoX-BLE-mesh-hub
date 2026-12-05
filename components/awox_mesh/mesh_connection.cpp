@@ -508,6 +508,7 @@ void MeshConnection::handle_packet(std::string &packet) {
         return;
       }
       device->groups_known = true;
+      this->mesh_->forget_groups(device);
       this->mesh_->set_info(device, Info::GROUPS, format_groups(report.groups, report.group_count));
       for (size_t i = 0; i < report.group_count; i++) {
         ESP_LOGD(TAG, "Group report, dev [%u] %d", mesh_id, report.groups[i]);

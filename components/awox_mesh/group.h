@@ -39,6 +39,7 @@ class Group : public MeshDestination {
   std::vector<Device *> get_devices();
 
   void add_device(Device *device);
+  void remove_device(Device *device);
 };
 
 }  // namespace awox_mesh

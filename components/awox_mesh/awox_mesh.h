@@ -26,6 +26,7 @@
 #include "mesh_connection.h"
 #include "group_state.h"
 #include "mesh_rules.h"
+#include "disco.h"
 #include "mesh_sender.h"
 #include "device.h"
 #include "group.h"
@@ -81,6 +82,11 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
 
   std::vector<LinkView> link_views_();
   void scene_(int dest, int scene, bool store);
+  void set_group_(int mesh_id, int group, bool member);
+  // Stops the disco and restores the members, `commanded` gets a command of its own instead
+  void end_disco_(int commanded);
+  void run_disco_();
+  bool in_disco_(int dest) const;
   // Gives up the open commands of what a command or scene for a group replaces
   void drop_group_members_(int dest);
 
@@ -172,6 +178,18 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
 #endif
   // The data of the time packet, false while there is no clock or it is not set yet
   bool time_packet_data(std::string &data);
+  // For lambdas: put a device into a mesh group or take it out, its other groups stay
+  void add_to_group(int mesh_id, int group) { this->set_group_(mesh_id, group, true); }
+  void remove_from_group(int mesh_id, int group) { this->set_group_(mesh_id, group, false); }
+
+  // For lambdas: a rainbow on a mesh group until stopped, a command to a member stops it too. What the members showed
+  // is restored.
+  void disco_start(int group);
+  void disco_stop() { this->end_disco_(0); }
+  bool disco_running() const { return this->disco_.running(); }
+  void set_disco_rate(int per_second) { this->disco_.set_rate(per_second); }
+  void set_disco_auto_off(int minutes) { this->disco_.set_auto_off(minutes); }
+
   // For lambdas: save what a device or group shows as scene `scene` in the lamps, or bring it back
   void store_scene(int dest, int scene) { this->scene_(dest, scene, true); }
   void recall_scene(int dest, int scene) { this->scene_(dest, scene, false); }
@@ -180,6 +198,8 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   // A duration as the device told it
   void on_duration(Device *device, bool fade, uint32_t milliseconds);
   void on_schedule(Device *device, const uint8_t *data, size_t size);
+  // Before a group report is applied: it names all groups the device is in
+  void forget_groups(Device *device);
   // Something a device told about itself, shown when its entry has the sensor
   void set_info(Device *device, Info info, const std::string &value);
   void set_command_window(uint32_t window) { this->sender_.set_window(window); }
@@ -219,6 +239,10 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   const char *version_{"unknown"};
   std::vector<MeshConnection *> connections_{};
   MeshSender sender_{};
+  Disco disco_{};
+  int disco_group_{0};
+  // What the members of the disco showed before it
+  std::vector<std::pair<int, ReportValues>> disco_before_{};
   uint32_t diagnostics_hour_{0};
 #ifdef USE_TIME
   time::RealTimeClock *clock_{nullptr};

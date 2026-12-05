@@ -9,6 +9,7 @@ void run_sender_tests();
 void run_light_tests();
 void run_rules_tests();
 void run_info_tests();
+void run_disco_tests();
 
 static void test_hex_of_high_bytes() {
   const std::string bytes{'\x01', '\xAB', '\xFF'};
@@ -23,6 +24,7 @@ int main() {
   run_light_tests();
   run_rules_tests();
   run_info_tests();
+  run_disco_tests();
   if (failures != 0) {
     std::printf("%d check(s) failed\n", failures);
     return 1;

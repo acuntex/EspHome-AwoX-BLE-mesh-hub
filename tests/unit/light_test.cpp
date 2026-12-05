@@ -166,6 +166,25 @@ static void test_the_effects_for_color_loop_variants() {
   CHECK(change.has_look && change.look.preset == 3);
 }
 
+static void test_what_restores_a_device_after_a_disco() {
+  ReportValues v;
+  v.state = false;
+  CHECK(!restoring_command(v).power && !restoring_command(v).has_look && !restoring_command(v).has_brightness);
+  v.state = true;
+  v.temperature = 11;
+  v.white_brightness = 101;
+  const Command white_again = restoring_command(v);
+  CHECK(white_again.look.kind == Look::WHITE && white_again.look.temperature == 11 && white_again.brightness == 101);
+  CHECK(white_again.has_brightness_look && white_again.brightness_look == Look::WHITE);
+  v.color_mode = true;
+  v.red = 188;
+  v.color_brightness = 79;
+  const Command color_again = restoring_command(v);
+  CHECK(color_again.look.kind == Look::COLOR && color_again.look.red == 188 && color_again.brightness == 79);
+  v.candle_mode = true;
+  CHECK(restoring_command(v).look.kind == Look::CANDLE && !restoring_command(v).has_brightness);
+}
+
 static void test_leaving_an_effect_sends_the_look_again() {
   const Command c = light_command(white(), with_effect(white(), EFFECT_CANDLE), known());
   CHECK(c.has_look && c.look.kind == Look::WHITE && c.has_brightness);
@@ -283,6 +302,7 @@ void run_light_tests() {
   test_dimming_a_group_effect_keeps_the_scale_and_says_which();
   test_effect_with_brightness_keeps_the_color_brightness();
   test_the_effects_for_color_loop_variants();
+  test_what_restores_a_device_after_a_disco();
   test_leaving_an_effect_sends_the_look_again();
   test_the_mesh_numbers_of_the_current_color_are_kept();
   test_a_dim_only_light_has_no_look();
