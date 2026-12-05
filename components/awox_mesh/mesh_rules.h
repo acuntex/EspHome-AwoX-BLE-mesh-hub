@@ -35,6 +35,10 @@ bool may_connect_again(uint8_t failures, uint32_t since_failure, bool has_active
 // Whether product and groups of a device should be asked for again
 bool device_info_due(bool identified, bool groups_known, uint8_t requests, uint32_t requested_at, uint32_t now);
 
+// Whether a show keeps the state of a device to give it back: every one that has told its state, also when it is
+// offline at that moment
+inline bool worth_capturing(bool reported) { return reported; }
+
 // The devices whose open commands a group command replaces: the members, all when they are not known or for group 0
 std::vector<int> replaced_by_group_command(int group_id, const std::vector<int> &members, const std::vector<int> &all);
 

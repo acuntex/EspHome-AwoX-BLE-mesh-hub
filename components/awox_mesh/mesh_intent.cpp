@@ -215,7 +215,8 @@ bool DestinationIntent::report(const ReportValues &report, uint32_t now) {
     bool wanted = true;
     for (int f = 0; f < FIELDS; f++)
       wanted = wanted && (!this->wishes_[f].open || this->wishes_[f].value == values[f]);
-    if (!wanted && (unsent || now - this->last_packet_ < LEFT_OVER_MS)) {
+    const uint32_t left_over = reported_look.kind == Look::COLOR ? LATE_COLOR_MS : LEFT_OVER_MS;
+    if (!wanted && (unsent || now - this->last_packet_ < left_over)) {
       for (int f = 0; f < FIELDS; f++)
         this->reported_[f] = values[f];
       this->reported_color_mode_ = report.color_mode;

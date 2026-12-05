@@ -904,7 +904,21 @@ static void test_a_restore_is_not_given_up_for_left_over_colors() {
   CHECK(!d.report(color(0, 255, 0), 10600));
   CHECK(d.has_open_wishes());
   // Later the usual rules count again
-  CHECK(d.report(color(0, 0, 255), 11500));
+  CHECK(d.report(color(0, 0, 255), 16000));
+}
+
+// Fault (measured 2026-12-05): a copy of a show color arrived 3 s after the last restore packet, the restore was given up
+static void test_a_late_color_does_not_stop_a_restore() {
+  DestinationIntent d = lit();
+  Command c = brightness(80);
+  c.has_look = true;
+  c.look.kind = Look::WHITE;
+  c.look.temperature = 30;
+  d.restore(c, 10000);
+  d.sent(Action::SEND_LOOK, 10000);
+  d.sent(Action::SEND_BRIGHTNESS, 10200);
+  CHECK(!d.report(color(0, 255, 63), 13400));
+  CHECK(d.has_open_wishes());
 }
 
 static void test_the_restore_is_confirmed_as_usual() {
@@ -922,6 +936,7 @@ static void test_the_restore_is_confirmed_as_usual() {
 }
 
 void run_intent_tests() {
+  test_a_late_color_does_not_stop_a_restore();
   test_a_restore_is_not_given_up_for_left_over_colors();
   test_the_restore_is_confirmed_as_usual();
   test_a_report_before_the_variant_leaves();
