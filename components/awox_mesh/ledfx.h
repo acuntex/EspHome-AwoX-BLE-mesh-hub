@@ -29,6 +29,10 @@ inline bool keep_snapshot(bool armed, bool streaming) { return armed && streamin
 // Whether the state of a device is captured already
 bool has_snapshot(const std::vector<std::pair<int, ReportValues>> &before, int mesh_id);
 
+// Removes the states of devices that are not among `members` from the list and returns them
+std::vector<std::pair<int, ReportValues>> take_outside(std::vector<std::pair<int, ReportValues>> &before,
+                                                       const std::vector<int> &members);
+
 class LedReceiver {
  public:
   // Pixel i goes to destination i

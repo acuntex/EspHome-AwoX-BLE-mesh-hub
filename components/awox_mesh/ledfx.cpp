@@ -68,6 +68,17 @@ bool has_snapshot(const std::vector<std::pair<int, ReportValues>> &before, int m
                      [mesh_id](const std::pair<int, ReportValues> &member) { return member.first == mesh_id; });
 }
 
+std::vector<std::pair<int, ReportValues>> take_outside(std::vector<std::pair<int, ReportValues>> &before,
+                                                       const std::vector<int> &members) {
+  std::vector<std::pair<int, ReportValues>> kept, outside;
+  for (const auto &entry : before) {
+    const bool member = std::find(members.begin(), members.end(), entry.first) != members.end();
+    (member ? kept : outside).push_back(entry);
+  }
+  before = kept;
+  return outside;
+}
+
 void LedReceiver::resend() {
   for (Pixel &pixel : this->pixels_)
     pixel.sent = NONE;
