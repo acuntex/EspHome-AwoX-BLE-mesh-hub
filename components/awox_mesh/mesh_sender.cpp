@@ -60,6 +60,22 @@ static Packet request_packet(int dest, Request kind, uint32_t argument) {
       packet.command = COMMAND_DEVICE_INFO_QUERY;
       packet.data = {0x10, 0x13};
       break;
+    case Request::COLOR_DURATION_QUERY:
+      packet.command = COMMAND_DEVICE_INFO_QUERY;
+      packet.data = {0x10, 0x01};
+      break;
+    case Request::FADE_DURATION_QUERY:
+      packet.command = COMMAND_DEVICE_INFO_QUERY;
+      packet.data = {0x10, 0x02};
+      break;
+    case Request::SCHEDULE_QUERY:
+      packet.command = COMMAND_DEVICE_INFO_QUERY;
+      packet.data = {0x10, 0x07};
+      break;
+    case Request::CLOCK_QUERY:
+      packet.command = COMMAND_GET_TIME;
+      packet.data = {0x10};
+      break;
     case Request::FADE_DURATION:
       packet.command = C_SEQUENCE_FADE_DURATION;
       packet.data = duration_data(argument);

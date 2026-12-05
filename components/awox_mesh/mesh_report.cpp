@@ -10,9 +10,13 @@ static constexpr uint8_t COMMAND_STATUS = 0xDB;
 static constexpr uint8_t COMMAND_USER_DATA = 0xD8;
 static constexpr uint8_t COMMAND_DEVICE_INFO = 0xEB;
 static constexpr uint8_t COMMAND_GROUPS = 0xD4;
+static constexpr uint8_t COMMAND_CLOCK = 0xE9;
 
 static constexpr uint8_t USER_DATA_MAC = 0x00;
 static constexpr uint8_t USER_DATA_POWER = 0x13;
+static constexpr uint8_t USER_DATA_COLOR_DURATION = 0x01;
+static constexpr uint8_t USER_DATA_FADE_DURATION = 0x02;
+static constexpr uint8_t USER_DATA_SCHEDULES = 0x07;
 static constexpr uint8_t DEVICE_INFO_MARKER = 0x10;
 static constexpr uint8_t NO_GROUP = 0xFF;
 
@@ -76,7 +80,25 @@ Report decode_report(const uint8_t *packet, size_t size) {
         report.kind = ReportKind::MAC;
         report.product_id = packet[12];
         decode_mac(packet + 13, report);
+      } else if (packet[10] == USER_DATA_COLOR_DURATION || packet[10] == USER_DATA_FADE_DURATION) {
+        report.kind = packet[10] == USER_DATA_COLOR_DURATION ? ReportKind::COLOR_DURATION : ReportKind::FADE_DURATION;
+        report.duration = static_cast<uint32_t>(word(packet[11], packet[12])) |
+                          (static_cast<uint32_t>(word(packet[13], packet[14])) << 16);
+      } else if (packet[10] == USER_DATA_SCHEDULES) {
+        report.kind = ReportKind::SCHEDULES;
+        for (int i = 0; i < 4; i++)
+          report.raw[i] = packet[11 + i];
       }
+      break;
+
+    case COMMAND_CLOCK:
+      report.kind = ReportKind::CLOCK;
+      report.year = word(packet[10], packet[11]);
+      report.month = packet[12];
+      report.day = packet[13];
+      report.hour = packet[14];
+      report.minute = packet[15];
+      report.second = packet[16];
       break;
 
     case COMMAND_DEVICE_INFO:

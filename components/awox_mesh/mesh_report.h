@@ -17,6 +17,10 @@ enum class ReportKind {
   MAC,            // address and product of a device, reply of the user data query
   DEVICE_INFO,    // address and product of a device
   GROUPS,         // groups a device belongs to
+  COLOR_DURATION,  // of the color loop
+  FADE_DURATION,
+  SCHEDULES,  // not decoded, kept as bytes
+  CLOCK,      // the device's own time
   UNKNOWN,
 };
 
@@ -48,6 +52,13 @@ struct Report {
   // MAC and DEVICE_INFO: product and the four address bytes after A4:C1
   uint8_t product_id = 0;
   uint8_t mac[4] = {0, 0, 0, 0};
+  // COLOR_DURATION and FADE_DURATION
+  uint32_t duration = 0;
+  // CLOCK
+  int year = 0;
+  uint8_t month = 0, day = 0, hour = 0, minute = 0, second = 0;
+  // SCHEDULES
+  uint8_t raw[4] = {0, 0, 0, 0};
   // GROUPS
   uint8_t groups[GROUP_SLOTS] = {};
   size_t group_count = 0;

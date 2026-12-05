@@ -45,6 +45,7 @@ awox_mesh:
       name: Coffee machine
       type: PLUG
       icon: mdi:power-socket-de
+      diagnostics: true
       area_id: kitchen
       power: {}
       voltage:
@@ -61,6 +62,9 @@ awox_mesh:
       name: Kitchen spot
       type: RGB
       online: {}
+      firmware_version:
+        name: Bulb firmware
+      signal_strength: {}
       icon: mdi:wall-sconce-flat
     - mesh_id: 4
       name: Hallway

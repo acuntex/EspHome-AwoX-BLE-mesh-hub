@@ -9,9 +9,8 @@ namespace esphome {
 namespace awox_mesh {
 
 static constexpr uint32_t MAX_SEQUENCE = 0xffffff;
-static constexpr size_t SHORT_ADVERT = 6;
-static constexpr uint8_t SHORT_ADVERT_MARK = 0x10;
-static constexpr size_t LONG_ADVERT = 8;
+static constexpr size_t ADVERT_SIZE = 6;
+static constexpr uint8_t ADVERT_MARK = 0x10;
 static constexpr uint8_t MAX_FAILURES = 6;
 static constexpr uint32_t BACK_OFF_MS = 20000;
 static constexpr uint32_t BACK_OFF_ALONE_MS = 5000;
@@ -70,16 +69,11 @@ std::vector<int> replaced_by_group_command(int group_id, const std::vector<int> 
 uint32_t next_sequence(uint32_t sequence) { return sequence >= MAX_SEQUENCE ? 1 : sequence + 1; }
 
 bool may_be_entry(const uint8_t *data, size_t size) {
-  uint8_t product;
-  if (size == SHORT_ADVERT && data[1] == SHORT_ADVERT_MARK) {
-    product = data[0];  // what a passive scan shows: product, 0x10, address
-  } else if (size >= LONG_ADVERT && data[7] == 0) {
-    product = data[6];  // what the app reads: address, product in two bytes, firmware, state
-  } else {
+  // Passive and active scans start the same way: product, 0x10, four address bytes (measured)
+  if (size < ADVERT_SIZE || data[1] != ADVERT_MARK)
     return true;
-  }
   // Remotes (RCUm, ERCUm, ERCU-Wm) and the motion sensor (EPIRm)
-  return product != 0x20 && product != 0x28 && product != 0x6D && product != 0x58;
+  return data[0] != 0x20 && data[0] != 0x28 && data[0] != 0x6D && data[0] != 0x58;
 }
 
 std::string time_data(int year, int month, int day, int hour, int minute, int second) {
