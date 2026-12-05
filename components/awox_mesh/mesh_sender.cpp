@@ -154,6 +154,13 @@ bool MeshSender::set_scene(int dest, uint8_t scene, bool store) {
   return true;
 }
 
+void MeshSender::command_overlaps(int dest) {
+  for (Pending &pending : this->requests_) {
+    if (pending.dest == dest && (pending.kind == Request::STORE_SCENE || pending.kind == Request::LOAD_SCENE))
+      pending.before_wishes = true;
+  }
+}
+
 void MeshSender::command_given(int dest) {
   for (auto it = this->requests_.begin(); it != this->requests_.end();) {
     if (it->dest == dest && it->kind == Request::STORE_SCENE)

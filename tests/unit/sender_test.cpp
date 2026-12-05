@@ -410,6 +410,18 @@ static void test_a_scene_without_a_link_says_so_and_a_store_goes_before_any_wish
   CHECK(s.take(2200, any, p) && is(p, 5, COMMAND_LOAD_SCENE, bytes({3})));
 }
 
+// Fault: a command to one lamp cancelled a recall for everyone
+static void test_a_command_to_one_lamp_keeps_the_recall_for_all() {
+  MeshSender s = connected({1});
+  Packet p;
+  s.set_scene(0x8000, 2, false);
+  s.command_overlaps(0x8000);
+  s.command_given(1);
+  s.destination(1).command(power(false), 1000);
+  CHECK(s.take(1000, any, p) && p.dest == 0x8000 && p.command == COMMAND_LOAD_SCENE);
+  CHECK(s.take(1200, any, p) && p.dest == 1 && p.command == C_POWER);
+}
+
 static void test_durations_go_before_their_effect() {
   MeshSender s = connected({1});
   s.request(1, Request::FADE_DURATION, 1);
@@ -599,6 +611,7 @@ void run_sender_tests() {
   test_variants_and_scenes();
   test_scenes_and_commands_keep_their_order();
   test_a_scene_without_a_link_says_so_and_a_store_goes_before_any_wish();
+  test_a_command_to_one_lamp_keeps_the_recall_for_all();
   test_durations_go_before_their_effect();
   test_durations_stay_with_their_effect_among_others();
   test_asks_what_is_true_when_the_window_ends();
