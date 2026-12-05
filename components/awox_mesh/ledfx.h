@@ -46,7 +46,7 @@ class LedReceiver {
   // Everything received is to be sent again
   void resend();
   // True while frames arrive
-  bool streaming(uint32_t now) const;
+  bool streaming(uint32_t now);
   // The next destination whose color changed, when it is time for a packet, and counts it as sent
   bool next(uint32_t now, int &destination, uint8_t &red, uint8_t &green, uint8_t &blue);
   const std::vector<int> &destinations() const { return this->destinations_; }

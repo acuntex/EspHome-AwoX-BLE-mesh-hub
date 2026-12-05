@@ -190,7 +190,17 @@ static void test_states_outside_the_new_show_are_taken_out() {
   CHECK(before.size() == 1 && before[0].first == 11);
 }
 
+// Armed for weeks: the clock wrapping around must not bring an old frame back
+static void test_a_silent_stream_stays_silent_when_the_clock_wraps() {
+  LedReceiver r;
+  r.set_layout({10});
+  feed(r, ddp({1, 2, 3}), 1000);
+  CHECK(!r.streaming(20000));
+  CHECK(!r.streaming(1500));  // 49.7 days later
+}
+
 void run_ledfx_tests() {
+  test_a_silent_stream_stays_silent_when_the_clock_wraps();
   test_states_outside_the_new_show_are_taken_out();
   test_the_snapshot_survives_while_the_stream_lives();
   test_colors_are_sent_again_after_an_outage();

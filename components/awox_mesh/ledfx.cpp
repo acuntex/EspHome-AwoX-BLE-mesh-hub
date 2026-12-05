@@ -122,7 +122,11 @@ bool LedReceiver::frame(const uint8_t *packet, size_t size, uint32_t now) {
   return true;
 }
 
-bool LedReceiver::streaming(uint32_t now) const { return this->received_ && now - this->frame_at_ < SILENCE_MS; }
+bool LedReceiver::streaming(uint32_t now) {
+  if (this->received_ && now - this->frame_at_ >= SILENCE_MS)
+    this->received_ = false;
+  return this->received_;
+}
 
 bool LedReceiver::next(uint32_t now, int &destination, uint8_t &red, uint8_t &green, uint8_t &blue) {
   if (!this->streaming(now) || (this->sent_ && now - this->sent_at_ < this->interval_ms_))
