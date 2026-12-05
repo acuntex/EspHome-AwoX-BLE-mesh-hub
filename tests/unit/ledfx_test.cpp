@@ -3,6 +3,8 @@
 #include "check.h"
 #include "ledfx.h"
 
+using esphome::awox_mesh::command_disarms;
+using esphome::awox_mesh::layout_members;
 using esphome::awox_mesh::LedReceiver;
 using esphome::awox_mesh::parse_layout;
 
@@ -122,7 +124,41 @@ static void test_silence_ends_the_stream() {
   CHECK(take(r, 20000).any);
 }
 
+// Armed is enough: also without a stream (a pause, or the link was lost) a command must not be overridden later
+static void test_a_command_to_the_layout_disarms() {
+  const std::vector<int> layout{32969, 20051};
+  const std::vector<int> members{10, 11, 20051};
+  CHECK(command_disarms(true, 32969, {}, layout, members));          // the group of the layout, members unknown
+  CHECK(command_disarms(true, 20051, {}, layout, members));          // a device of the layout
+  CHECK(command_disarms(true, 11, {}, layout, members));             // a member of a group of the layout
+  CHECK(command_disarms(true, 32970, {99, 10}, layout, members));    // another group sharing a device
+  CHECK(command_disarms(true, 32768, {}, layout, members));          // everyone
+  CHECK(!command_disarms(true, 99, {}, layout, members));
+  CHECK(!command_disarms(true, 32970, {98, 99}, layout, members));
+  CHECK(!command_disarms(false, 20051, {}, layout, members));
+}
+
+static void test_every_group_of_the_layout_must_be_known() {
+  const auto lookup = [](int dest) { return dest == 32969 ? std::vector<int>{10, 11} : std::vector<int>{}; };
+  std::vector<int> members;
+  CHECK(layout_members({32969, 20051}, lookup, members));
+  CHECK((members == std::vector<int>{10, 11, 20051}));
+  CHECK(!layout_members({32969, 32970}, lookup, members));  // its panels could not be restored
+  CHECK(!layout_members({}, lookup, members));
+}
+
+static void test_a_frame_without_a_pixel_of_the_layout_is_no_stream() {
+  LedReceiver r;
+  r.set_layout({10});
+  CHECK(!feed(r, ddp({}), 1000));
+  CHECK(!feed(r, ddp({1, 2, 3}, 3), 1000));
+  CHECK(!r.streaming(1000));
+}
+
 void run_ledfx_tests() {
+  test_a_command_to_the_layout_disarms();
+  test_every_group_of_the_layout_must_be_known();
+  test_a_frame_without_a_pixel_of_the_layout_is_no_stream();
   test_layouts_are_read_from_text();
   test_changed_pixels_take_turns_at_the_rate();
   test_no_destination_is_starved();
