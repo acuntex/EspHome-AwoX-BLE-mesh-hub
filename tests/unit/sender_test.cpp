@@ -435,6 +435,21 @@ static void test_changing_one_group_of_a_device() {
   CHECK(!s.set_group(7, 200, true));
 }
 
+// Fault: a second group change for the same device replaced the first
+static void test_two_group_changes_are_two() {
+  MeshSender s = connected({});
+  Packet p;
+  s.set_group(7, 200, true);
+  s.set_group(7, 5, false);
+  CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_SET_GROUP, bytes({1, 200, 0x80})));
+  CHECK(s.take(1200, any, p) && is(p, 7, COMMAND_SET_GROUP, bytes({0, 5, 0x80})));
+  // The same group again: the newest counts
+  s.set_group(8, 200, true);
+  s.set_group(8, 200, false);
+  CHECK(s.take(1400, any, p) && p.command == COMMAND_GROUP_ID_QUERY);
+  CHECK(s.take(1600, any, p) && is(p, 8, COMMAND_SET_GROUP, bytes({0, 200, 0x80})));
+}
+
 static void test_durations_go_before_their_effect() {
   MeshSender s = connected({1});
   s.request(1, Request::FADE_DURATION, 1);
@@ -626,6 +641,7 @@ void run_sender_tests() {
   test_a_scene_without_a_link_says_so_and_a_store_goes_before_any_wish();
   test_a_command_to_one_lamp_keeps_the_recall_for_all();
   test_changing_one_group_of_a_device();
+  test_two_group_changes_are_two();
   test_durations_go_before_their_effect();
   test_durations_stay_with_their_effect_among_others();
   test_asks_what_is_true_when_the_window_ends();

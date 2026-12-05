@@ -51,5 +51,8 @@ std::string time_data(int year, int month, int day, int hour, int minute, int se
 // The destinations a command to a device touches: itself, its groups and group 0, which is everyone
 std::vector<int> touched_by_command(int dest, const std::vector<int> &groups);
 
+// Whether a command to `dest` reaches one of `devices`; `members` are those of `dest` when it is a group
+bool hits_any(int dest, const std::vector<int> &members, const std::vector<int> &devices);
+
 }  // namespace awox_mesh
 }  // namespace esphome

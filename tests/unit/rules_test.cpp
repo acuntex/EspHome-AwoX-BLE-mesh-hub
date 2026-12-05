@@ -97,7 +97,16 @@ static void test_which_destinations_a_command_touches() {
   CHECK((touched_by_command(7, {3, 9}) == std::vector<int>{7, 0x8003, 0x8009, 0x8000}));
 }
 
+// Fault: a command through another group that has a disco panel did not stop the disco
+static void test_what_hits_a_disco() {
+  const std::vector<int> disco = {1, 2, 3};
+  CHECK(hits_any(2, {}, disco) && !hits_any(9, {}, disco));
+  CHECK(hits_any(0x8000, {}, disco));
+  CHECK(hits_any(0x8005, {3, 9}, disco) && !hits_any(0x8005, {9}, disco));
+}
+
 void run_rules_tests() {
+  test_what_hits_a_disco();
   test_which_destinations_a_command_touches();
   test_the_time_packet();
   test_the_packet_counter();

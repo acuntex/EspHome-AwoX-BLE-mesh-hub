@@ -87,5 +87,23 @@ Command restoring_command(const ReportValues &values) {
   return command;
 }
 
+Command on_top_of(const Command &base, const Command &command) {
+  Command result = command;
+  if (command.has_power && !command.power)
+    return result;
+  const bool other_look = command.has_look && base.has_look && command.look.kind != base.look.kind;
+  if (!result.has_look && base.has_look) {
+    result.has_look = true;
+    result.look = base.look;
+  }
+  if (!result.has_brightness && base.has_brightness && !other_look) {
+    result.has_brightness = true;
+    result.brightness = base.brightness;
+    result.has_brightness_look = base.has_brightness_look;
+    result.brightness_look = base.brightness_look;
+  }
+  return result;
+}
+
 }  // namespace awox_mesh
 }  // namespace esphome

@@ -34,5 +34,8 @@ ReportValues apply_command(ReportValues values, const Command &command);
 // The command that brings a device back to these reported values
 Command restoring_command(const ReportValues &values);
 
+// `command` with what it does not say taken from `base`
+Command on_top_of(const Command &base, const Command &command);
+
 }  // namespace awox_mesh
 }  // namespace esphome
