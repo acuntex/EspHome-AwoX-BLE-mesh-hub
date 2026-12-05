@@ -151,6 +151,21 @@ static void test_effect_with_brightness_keeps_the_color_brightness() {
   CHECK(brightness_opcode(1, on_light, &white_report) == C_COLOR_BRIGHTNESS);
 }
 
+static void test_the_effects_for_color_loop_variants() {
+  for (uint32_t variant = 1; variant <= 6; variant++) {
+    const uint32_t effect = EFFECT_CANDLE + variant;
+    const Command c = light_command(with_effect(red(), effect), red(), known(true));
+    CHECK(c.has_look && c.look.kind == Look::COLOR_LOOP && c.look.preset == variant);
+    CHECK(effect_of(true, false, variant) == effect);
+  }
+  CHECK(light_command(with_effect(red(), EFFECT_COLOR_LOOP), red(), known(true)).look.preset == 0);
+  CHECK(effect_of(true, false, 0) == EFFECT_COLOR_LOOP && effect_of(false, true, 3) == EFFECT_CANDLE);
+  CHECK(effect_of(false, false, 3) == EFFECT_NONE);
+  // Changing from one variant to another starts the new one
+  const Command change = light_command(with_effect(red(), 5), with_effect(red(), 4), known(true));
+  CHECK(change.has_look && change.look.preset == 3);
+}
+
 static void test_leaving_an_effect_sends_the_look_again() {
   const Command c = light_command(white(), with_effect(white(), EFFECT_CANDLE), known());
   CHECK(c.has_look && c.look.kind == Look::WHITE && c.has_brightness);
@@ -267,6 +282,7 @@ void run_light_tests() {
   test_a_running_effect_is_not_started_again();
   test_dimming_a_group_effect_keeps_the_scale_and_says_which();
   test_effect_with_brightness_keeps_the_color_brightness();
+  test_the_effects_for_color_loop_variants();
   test_leaving_an_effect_sends_the_look_again();
   test_the_mesh_numbers_of_the_current_color_are_kept();
   test_a_dim_only_light_has_no_look();

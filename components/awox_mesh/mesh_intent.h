@@ -17,6 +17,8 @@ struct LookValue {
   Look kind = Look::WHITE;
   uint8_t temperature = 0;                    // WHITE
   uint8_t red = 0, green = 0, blue = 0;       // COLOR
+  // COLOR_LOOP: 0 all colors, 1 red, 2 yellow, 3 green, 4 cyan, 5 blue, 6 magenta. Reports do not say it.
+  uint8_t preset = 0;
 };
 
 struct IntentValues {
@@ -125,6 +127,7 @@ class DestinationIntent {
   IntentSettings settings_;
   // The look the brightness wish belongs to, white and color have their own value
   uint32_t brightness_kind_ = 0;
+  uint8_t preset_ = 0;  // of the color loop last asked for
   // Which brightness the command named, an effect does not tell
   bool has_brightness_hint_ = false;
   bool brightness_hint_color_ = false;

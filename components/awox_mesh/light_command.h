@@ -13,6 +13,11 @@ namespace awox_mesh {
 static constexpr uint32_t EFFECT_NONE = 0;
 static constexpr uint32_t EFFECT_COLOR_LOOP = 1;
 static constexpr uint32_t EFFECT_CANDLE = 2;
+// The color loop variants of one color family follow, preset 1 is effect EFFECT_CANDLE + 1
+static constexpr uint32_t COLOR_LOOP_VARIANTS = 6;
+
+// The effect that shows these flags of a device, `preset` is the variant last asked for
+uint32_t effect_of(bool color_loop, bool candle, uint8_t preset);
 
 static constexpr float MIN_MIREDS = 153.0f;
 static constexpr float MAX_MIREDS = 370.0f;

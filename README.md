@@ -32,7 +32,31 @@ Several fixes were found by reading the code and have not been seen failing on a
 | Commands | queued per connection and sent once (queued commands expire) | **followed**: shown at once, sent again while nothing confirms them, newest wins, a remote or the app has priority | Here we go beyond the app, which sends once and assumes success: the mesh does not acknowledge commands. |
 | After connecting | status asked once | status asked, commands that waited are only sent if the state still differs | A remote may have been used meanwhile. |
 
-Not taken from the app: color loop presets, changing schedules, alarms, scenes, setting the group membership, "behaviour after power loss", firmware updates.
+### Effects and scenes
+
+RGB lights have the effects `Candle`, `Color loop` (all colors) and `Color loop red`, `yellow`, `green`, `cyan`, `blue`, `magenta`, the variants of the app. A device does not report which variant runs.
+
+Scenes are stored in the lamps themselves. A device or group saves what it shows right now under a number and can bring it back, for example from an API action:
+
+```yaml
+awox_mesh:
+  id: mesh
+
+api:
+  actions:
+    - action: store_scene
+      variables: {dest: int, scene: int}
+      then:
+        - lambda: id(mesh).store_scene(dest, scene);
+    - action: recall_scene
+      variables: {dest: int, scene: int}
+      then:
+        - lambda: id(mesh).recall_scene(dest, scene);
+```
+
+`dest` is the mesh id, or `0x8000 + group id`. The app uses scene numbers for its favorites, so storing can replace one of them.
+
+Not taken from the app: its disco mode (the phone sends the colors from its microphone), "behaviour after power loss" (offered from firmware 2.6.0, our panels have 2.2.6), changing schedules and alarms, alarms, scenes, setting the group membership, "behaviour after power loss", firmware updates.
 
 ### Diagnostics
 
