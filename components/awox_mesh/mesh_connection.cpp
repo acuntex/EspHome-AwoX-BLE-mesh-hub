@@ -122,6 +122,8 @@ void MeshConnection::release_linked_mesh_ids(bool keep_shared) {
   for (int mesh_id : devices_lost(this->linked_mesh_ids_, elsewhere, keep_shared)) {
     Device *device = this->mesh_->get_device(mesh_id);
     if (device != nullptr) {
+      if (device->online)
+        device->offline_since = esphome::millis();
       device->online = false;
       this->mesh_->on_availability_changed(device);
       marked_offline = true;
