@@ -144,6 +144,7 @@ void DestinationIntent::restore(const Command &command, uint32_t now) {
   this->command(command, now);
   this->restoring_ = true;
   this->late_color_seen_ = false;
+  this->restored_look_ = command.has_look ? encode_look(command.look) : UINT32_MAX;
 }
 
 void DestinationIntent::forget_if_idle_() {
@@ -225,16 +226,20 @@ bool DestinationIntent::report(const ReportValues &report, uint32_t now) {
       this->stale_asked_ = false;
       return false;
     }
-    // One color report later than that can be a late copy of a show color, or a remote. Ask before sending anything;
-    // what is reported then is judged as usual. A switched off lamp is never a late copy.
-    if (!wanted && !this->late_color_seen_ && report.state && reported_look.kind == Look::COLOR &&
+    // A color report later than that can be a late copy of a show color, or a remote. Ask before sending anything;
+    // what is reported once the question has left is judged as usual. A switched off lamp is never a late copy.
+    const bool own_look = values[LOOK] == this->restored_look_;
+    const bool asked = this->late_color_seen_ && (!this->stale_ || this->stale_asked_);
+    if (!wanted && !own_look && !asked && report.state && reported_look.kind == Look::COLOR &&
         now - this->last_packet_ < LATE_COLOR_MS) {
       this->late_color_seen_ = true;
       this->stale_ = true;
       this->stale_asked_ = false;
       return false;
     }
-    this->restoring_ = unsent;
+    // The restore's own color with something still missing: late colors may follow
+    if (wanted || !own_look)
+      this->restoring_ = unsent;
   }
 
   this->final_query_ = false;

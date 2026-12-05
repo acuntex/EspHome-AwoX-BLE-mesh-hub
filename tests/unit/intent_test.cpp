@@ -947,6 +947,28 @@ static void test_a_remote_switching_off_stops_a_restore_at_once() {
   CHECK(!d.has_open_wishes());
 }
 
+// A late copy may come twice before the question has left
+static void test_a_second_late_color_before_the_question_is_tolerated() {
+  DestinationIntent d = restoring_white();
+  CHECK(!d.report(color(0, 255, 63), 13000));
+  CHECK(!d.report(color(255, 0, 99), 13100));
+  CHECK(d.has_open_wishes());
+}
+
+// A report of the wanted color with the old brightness is the restore's own, the one allowance stays
+static void test_the_restores_own_color_does_not_use_up_the_allowance() {
+  DestinationIntent d = lit();
+  Command c = brightness(80);
+  c.has_look = true;
+  c.look = to_color(10, 20, 30).look;
+  d.restore(c, 10000);
+  d.sent(Action::SEND_LOOK, 10000);
+  d.sent(Action::SEND_BRIGHTNESS, 10200);
+  CHECK(!d.report(color(10, 20, 30, 50), 11700));
+  CHECK(!d.report(color(0, 255, 63, 50), 13400));
+  CHECK(d.has_open_wishes());
+}
+
 static void test_a_remote_color_wins_after_one_look() {
   DestinationIntent d = restoring_white();
   CHECK(!d.report(color(255, 0, 0), 11700));
@@ -971,6 +993,8 @@ static void test_the_restore_is_confirmed_as_usual() {
 }
 
 void run_intent_tests() {
+  test_a_second_late_color_before_the_question_is_tolerated();
+  test_the_restores_own_color_does_not_use_up_the_allowance();
   test_a_remote_switching_off_stops_a_restore_at_once();
   test_a_remote_color_wins_after_one_look();
   test_a_late_color_does_not_stop_a_restore();
