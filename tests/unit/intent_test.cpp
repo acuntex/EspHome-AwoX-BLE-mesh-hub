@@ -847,7 +847,28 @@ static void test_a_lost_report_does_not_hide_a_later_verdict() {
   CHECK(d.next(4500) == Action::REQUEST_STATUS);
 }
 
+// Reports only say that a color loop runs, not which one
+static void test_a_color_loop_variant_is_confirmed_by_the_loop_flag() {
+  DestinationIntent d = lit();
+  Command c = power(true);
+  c.has_look = true;
+  c.look.kind = Look::COLOR_LOOP;
+  c.look.preset = 3;
+  d.command(c, 1000);
+  CHECK(d.shown().look.preset == 3);
+  d.sent(Action::SEND_LOOK, 1000);
+  ReportValues loop = white(true);
+  loop.sequence_mode = true;
+  CHECK(!d.report(loop, 1200));
+  CHECK(!d.has_open_wishes());
+  // Another variant while the loop runs is sent, and not taken as done by what is already reported
+  c.look.preset = 5;
+  d.command(c, 2000);
+  CHECK(d.next(2000) == Action::SEND_LOOK && d.shown().look.preset == 5);
+}
+
 void run_intent_tests() {
+  test_a_color_loop_variant_is_confirmed_by_the_loop_flag();
   test_a_late_report_of_the_packet_before_is_no_verdict();
   test_the_report_of_the_last_packet_without_a_change_is_one();
   test_a_lost_report_does_not_hide_a_later_verdict();

@@ -27,7 +27,7 @@ static Packet wish_packet(int dest, const DestinationIntent &intent, Action acti
                    static_cast<char>(values.look.blue)};
   } else {
     packet.command = values.look.kind == Look::CANDLE ? C_CANDLE_MODE : C_SEQUENCE;
-    packet.data = {0};
+    packet.data = {static_cast<char>(values.look.kind == Look::CANDLE ? 0 : values.look.preset)};
   }
   return packet;
 }
@@ -79,6 +79,11 @@ static Packet request_packet(int dest, Request kind, uint32_t argument) {
       packet.command = COMMAND_GET_TIME;
       packet.data = {0x10};
       break;
+    case Request::STORE_SCENE:
+    case Request::LOAD_SCENE:
+      packet.command = kind == Request::STORE_SCENE ? COMMAND_STORE_SCENE : COMMAND_LOAD_SCENE;
+      packet.data = {static_cast<char>(argument)};
+      break;
     case Request::FADE_DURATION:
       packet.command = C_SEQUENCE_FADE_DURATION;
       packet.data = duration_data(argument);
@@ -116,7 +121,10 @@ void MeshSender::request(int dest, Request kind, uint32_t argument) {
   this->requests_.push_back({dest, kind, argument});
 }
 
-static bool is_setting(Request kind) { return kind == Request::FADE_DURATION || kind == Request::COLOR_DURATION; }
+static bool is_setting(Request kind) {
+  return kind == Request::FADE_DURATION || kind == Request::COLOR_DURATION || kind == Request::STORE_SCENE ||
+         kind == Request::LOAD_SCENE;
+}
 
 void MeshSender::set_duration(int dest, bool fade, uint32_t milliseconds) {
   const Request query = fade ? Request::FADE_DURATION_QUERY : Request::COLOR_DURATION_QUERY;
@@ -127,6 +135,12 @@ void MeshSender::set_duration(int dest, bool fade, uint32_t milliseconds) {
   if (this->link_up_)
     this->request(dest, fade ? Request::FADE_DURATION : Request::COLOR_DURATION, milliseconds);
   this->request(dest, query);
+}
+
+void MeshSender::set_scene(int dest, uint8_t scene, bool store) {
+  // Like every setting: not for some later time
+  if (this->link_up_)
+    this->request(dest, store ? Request::STORE_SCENE : Request::LOAD_SCENE, scene);
 }
 
 bool MeshSender::has_requests(int dest) const {

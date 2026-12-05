@@ -341,6 +341,25 @@ static void test_whether_requests_of_a_destination_wait() {
   }
 }
 
+// Variants and scenes as the app writes them
+static void test_variants_and_scenes() {
+  MeshSender s = connected({1});
+  Packet p;
+  Command c = look(Look::COLOR_LOOP);
+  c.look.preset = 4;
+  s.destination(1).command(c, 1000);
+  CHECK(s.take(1000, any, p) && is(p, 1, C_SEQUENCE, bytes({4})));
+  s.set_scene(7, 2, true);
+  CHECK(s.take(1200, any, p) && is(p, 7, COMMAND_STORE_SCENE, bytes({2})));
+  s.set_scene(7, 2, false);
+  CHECK(s.take(1400, any, p) && is(p, 7, COMMAND_LOAD_SCENE, bytes({2})));
+  s.set_link_up(false);
+  s.set_scene(7, 2, false);
+  s.set_link_up(true);
+  s.take(1600, any, p);
+  CHECK(!s.take(1800, any, p) || p.command != COMMAND_LOAD_SCENE);
+}
+
 static void test_durations_go_before_their_effect() {
   MeshSender s = connected({1});
   s.request(1, Request::FADE_DURATION, 1);
@@ -527,6 +546,7 @@ void run_sender_tests() {
   test_a_setting_goes_before_the_queries();
   test_a_setting_without_a_link_is_dropped();
   test_whether_requests_of_a_destination_wait();
+  test_variants_and_scenes();
   test_durations_go_before_their_effect();
   test_durations_stay_with_their_effect_among_others();
   test_asks_what_is_true_when_the_window_ends();
