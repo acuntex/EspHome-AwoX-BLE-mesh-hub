@@ -788,7 +788,10 @@ void AwoxMesh::collect_diagnostics() {
   for (Device *device : this->mesh_devices_) {
     if (new_hour) {
       device->diagnostics_requests = 0;
-      device->info[static_cast<size_t>(Info::CLOCK)].clear();
+      for (size_t i = 0; i < INFO_COUNT; i++) {
+        if (asked_again(static_cast<Info>(i)))
+          device->info[i].clear();
+      }
     }
     if (!device->online || device->entity == nullptr || device->diagnostics_requests >= 3)
       continue;
