@@ -1,0 +1,50 @@
+// Colors received by DDP (as LedFx sends them) for a list of mesh destinations. No ESPHome or ESP-IDF headers, so
+// tests/unit can build it. Time as in mesh_intent.h.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace esphome {
+namespace awox_mesh {
+
+// "g201, g202, 20051": group 201, group 202, device 20051. Empty when anything is not understood.
+std::vector<int> parse_layout(const std::string &text);
+
+class LedReceiver {
+ public:
+  // Pixel i goes to destination i
+  void set_layout(const std::vector<int> &destinations);
+  // Packets per second for all destinations together
+  void set_rate(int per_second);
+  // A packet from the network, true when it is a color frame
+  bool frame(const uint8_t *packet, size_t size, uint32_t now);
+  // Forgets the colors received and sent
+  void reset();
+  // True while frames arrive
+  bool streaming(uint32_t now) const;
+  // The next destination whose color changed, when it is time for a packet, and counts it as sent
+  bool next(uint32_t now, int &destination, uint8_t &red, uint8_t &green, uint8_t &blue);
+  const std::vector<int> &destinations() const { return this->destinations_; }
+
+ protected:
+  struct Pixel {
+    uint32_t wanted = NONE;
+    uint32_t sent = NONE;
+  };
+  static constexpr uint32_t NONE = 0xFFFFFFFF;
+
+  std::vector<int> destinations_;
+  std::vector<Pixel> pixels_;
+  uint32_t interval_ms_ = 200;
+  uint32_t frame_at_ = 0;
+  uint32_t sent_at_ = 0;
+  bool received_ = false;
+  bool sent_ = false;
+  size_t cursor_ = 0;
+};
+
+}  // namespace awox_mesh
+}  // namespace esphome
