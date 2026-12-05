@@ -446,8 +446,9 @@ static void test_two_group_changes_are_two() {
   // The same group again: the newest counts
   s.set_group(8, 200, true);
   s.set_group(8, 200, false);
-  CHECK(s.take(1400, any, p) && p.command == COMMAND_GROUP_ID_QUERY);
-  CHECK(s.take(1600, any, p) && is(p, 8, COMMAND_SET_GROUP, bytes({0, 200, 0x80})));
+  // Changes go before questions, so the question comes after the last change
+  CHECK(s.take(1400, any, p) && is(p, 8, COMMAND_SET_GROUP, bytes({0, 200, 0x80})));
+  CHECK(s.take(1600, any, p) && p.command == COMMAND_GROUP_ID_QUERY);
 }
 
 static void test_durations_go_before_their_effect() {
