@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,13 @@ namespace awox_mesh {
 
 // "g201, g202, 20051": group 201, group 202, device 20051. Empty when anything is not understood.
 std::vector<int> parse_layout(const std::string &text);
+
+// Whether a command to `dest` (with these members, if it is a group) switches an armed receiver off
+bool command_disarms(bool armed, int dest, const std::vector<int> &dest_members, const std::vector<int> &layout,
+                     const std::vector<int> &devices);
+// The devices behind a layout. False when it is empty or a group has no known device: that one could not be restored.
+bool layout_members(const std::vector<int> &layout, const std::function<std::vector<int>(int)> &members_of_group,
+                    std::vector<int> &devices);
 
 class LedReceiver {
  public:

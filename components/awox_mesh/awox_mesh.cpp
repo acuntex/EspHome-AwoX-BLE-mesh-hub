@@ -894,6 +894,7 @@ void AwoxMesh::on_online_report(Device *device, const ReportValues &values) {
 }
 
 void AwoxMesh::command(int dest, const Command &command) {
+  this->disarm_ledfx_for_command_(dest);
   // Without a link a restore waits: a command meanwhile changes what is to be restored
   if (!this->show_running_() && !this->disco_before_.empty() && !this->has_other_paired_link(nullptr)) {
     const std::vector<int> members = this->members_of_(dest);
@@ -1010,7 +1011,6 @@ bool AwoxMesh::hits_disco_(int dest) const {
 }
 
 void AwoxMesh::disco_start(int group_id) {
-  this->ledfx_stop();
   this->disco_stop();
   const std::vector<int> members = this->members_of_(GROUP_DESTINATION + group_id);
   if (group_id <= 0 || members.empty()) {
@@ -1021,12 +1021,16 @@ void AwoxMesh::disco_start(int group_id) {
     ESP_LOGW(TAG, "No connection to the mesh, no disco");
     return;
   }
+  this->ledfx_stop();
   this->start_show_(members, {GROUP_DESTINATION + group_id});
   this->disco_group_ = group_id;
   this->disco_.start(esphome::millis());
 }
 
 void AwoxMesh::start_show_(const std::vector<int> &members, const std::vector<int> &destinations) {
+  // Still settling after the last show: its members would be forgotten
+  if (this->disco_settling_)
+    this->publish_held_back_();
   for (int mesh_id : members) {
     Device *device = this->get_device(mesh_id);
     if (device == nullptr || !device->online || !device->reported)
@@ -1048,6 +1052,13 @@ void AwoxMesh::end_show_() {
   this->disco_settling_ = true;
 }
 
+void AwoxMesh::disarm_ledfx_for_command_(int dest) {
+  std::vector<int> devices;
+  layout_members(this->ledfx_.destinations(), [this](int group) { return this->members_of_(group); }, devices);
+  if (command_disarms(this->ledfx_armed_, dest, this->members_of_(dest), this->ledfx_.destinations(), devices))
+    this->ledfx_armed_ = false;
+}
+
 void AwoxMesh::stop_show_for_command_() {
   if (this->ledfx_show_)
     this->ledfx_armed_ = false;
@@ -1055,6 +1066,8 @@ void AwoxMesh::stop_show_for_command_() {
 }
 
 void AwoxMesh::ledfx_start() {
+  if (this->ledfx_armed_)
+    return;
   this->disco_stop();
   this->ledfx_.reset();
   this->ledfx_armed_ = true;
@@ -1101,16 +1114,8 @@ void AwoxMesh::run_ledfx_() {
   }
   if (!this->ledfx_show_) {
     std::vector<int> members;
-    for (int dest : this->ledfx_.destinations()) {
-      if (dest < GROUP_DESTINATION) {
-        members.push_back(dest);
-        continue;
-      }
-      const std::vector<int> of_group = this->members_of_(dest);
-      members.insert(members.end(), of_group.begin(), of_group.end());
-    }
-    if (members.empty()) {
-      ESP_LOGW(TAG, "No device is known for the layout, LedFx is switched off");
+    if (!layout_members(this->ledfx_.destinations(), [this](int group) { return this->members_of_(group); }, members)) {
+      ESP_LOGW(TAG, "No layout, or no device is known for one of its groups: LedFx is switched off");
       this->ledfx_armed_ = false;
       return;
     }
@@ -1160,20 +1165,24 @@ void AwoxMesh::restore_(int mesh_id, const Command &command) {
   this->refresh(device);
 }
 
+void AwoxMesh::publish_held_back_() {
+  this->disco_settling_ = false;
+  // A copy: publishing runs automations, which may start a show again
+  const std::vector<int> members = this->disco_members_;
+  for (int mesh_id : members) {
+    Device *device = this->get_device(mesh_id);
+    if (device != nullptr && (device->reported || device->commanded)) {
+      this->publish_state(device);
+      this->on_availability_changed(device);
+    }
+  }
+}
+
 void AwoxMesh::run_disco_() {
   const uint32_t now = esphome::millis();
   // Long enough for the reports of the last colors
   if (this->disco_settling_ && now - this->disco_ended_ >= 1000) {
-    this->disco_settling_ = false;
-    // What was held back meanwhile. A copy: publishing runs automations, which may start a disco again.
-    const std::vector<int> members = this->disco_members_;
-    for (int mesh_id : members) {
-      Device *device = this->get_device(mesh_id);
-      if (device != nullptr && (device->reported || device->commanded)) {
-        this->publish_state(device);
-        this->on_availability_changed(device);
-      }
-    }
+    this->publish_held_back_();
     if (this->disco_before_.empty() && !this->show_running_())
       this->disco_members_.clear();
   }
@@ -1196,6 +1205,8 @@ void AwoxMesh::scene_(int dest, int scene, bool store) {
     ESP_LOGW(TAG, "Scene numbers are 0 to 255, not %d", scene);
     return;
   }
+  if (!store)
+    this->disarm_ledfx_for_command_(dest);
   if (this->hits_disco_(dest)) {
     this->stop_show_for_command_();
     // A store would save a color of the disco

@@ -91,6 +91,9 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   void end_show_();
   // A command or scene reaching the show ends it, and disarms the receiver
   void stop_show_for_command_();
+  void disarm_ledfx_for_command_(int dest);
+  // Publishes what was held back for the members of a show
+  void publish_held_back_();
   void run_ledfx_();
   void send_show_color_(int dest, uint8_t red, uint8_t green, uint8_t blue);
   // Restores what waits for it, `command` (nullptr for none) on top for the devices `dest` reaches
