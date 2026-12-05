@@ -184,6 +184,7 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
 #endif
   // The data of the time packet, false while there is no clock or it is not set yet
   bool time_packet_data(std::string &data);
+<<<<<<< HEAD
   // For lambdas: put a device into a mesh group or take it out, its other groups stay
   void add_to_group(int mesh_id, int group) { this->set_group_(mesh_id, group, true); }
   void remove_from_group(int mesh_id, int group) { this->set_group_(mesh_id, group, false); }
@@ -199,6 +200,10 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   void set_disco_rate(int per_second) { this->disco_.set_rate(per_second); }
   void set_disco_auto_off(int minutes) { this->disco_.set_auto_off(minutes); }
 
+=======
+  // MEASURE (temporary): a raw packet past the sender, as fast as it is called
+  void measure_color(int dest, int red, int green, int blue);
+>>>>>>> 81ba84c (temp: measurement hooks, never to be merged)
   // For lambdas: save what a device or group shows as scene `scene` in the lamps, or bring it back
   void store_scene(int dest, int scene) { this->scene_(dest, scene, true); }
   void recall_scene(int dest, int scene) { this->scene_(dest, scene, false); }
