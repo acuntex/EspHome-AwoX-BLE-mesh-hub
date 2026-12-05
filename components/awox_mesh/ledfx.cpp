@@ -1,4 +1,5 @@
 #include "ledfx.h"
+#include "mesh_rules.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -39,6 +40,29 @@ std::vector<int> parse_layout(const std::string &text) {
   return destinations;
 }
 
+bool command_disarms(bool armed, int dest, const std::vector<int> &dest_members, const std::vector<int> &layout,
+                     const std::vector<int> &devices) {
+  if (!armed)
+    return false;
+  return std::find(layout.begin(), layout.end(), dest) != layout.end() || hits_any(dest, dest_members, devices);
+}
+
+bool layout_members(const std::vector<int> &layout, const std::function<std::vector<int>(int)> &members_of_group,
+                    std::vector<int> &devices) {
+  devices.clear();
+  bool complete = !layout.empty();
+  for (int dest : layout) {
+    if (dest < GROUP_BASE) {
+      devices.push_back(dest);
+      continue;
+    }
+    const std::vector<int> members = members_of_group(dest);
+    complete = complete && !members.empty();
+    devices.insert(devices.end(), members.begin(), members.end());
+  }
+  return complete;
+}
+
 void LedReceiver::set_layout(const std::vector<int> &destinations) {
   this->destinations_ = destinations;
   this->reset();
@@ -64,6 +88,8 @@ bool LedReceiver::frame(const uint8_t *packet, size_t size, uint32_t now) {
   if (size < header + length || offset % 3 != 0)
     return false;
   const uint8_t *data = packet + header;
+  if (length < 3 || offset / 3 >= this->pixels_.size())
+    return false;
   for (size_t i = 0; i + 3 <= length; i += 3) {
     const size_t pixel = offset / 3 + i / 3;
     if (pixel >= this->pixels_.size())
