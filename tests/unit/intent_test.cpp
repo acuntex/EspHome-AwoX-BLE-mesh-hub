@@ -810,7 +810,47 @@ static void test_an_off_report_after_switching_on_is_not_overruled() {
   }
 }
 
+// Measured: a panel reports after every command, also one that changes nothing, about when the next packet leaves
+static DestinationIntent dimming_with_the_same_look() {
+  DestinationIntent d = lit();
+  Command c = brightness(20);
+  c.has_look = true;
+  c.look.kind = Look::WHITE;
+  c.look.temperature = 30;
+  d.command(c, 1000);
+  d.sent(Action::SEND_LOOK, 1000);
+  d.sent(Action::SEND_BRIGHTNESS, 1200);
+  // The report of the look, late
+  d.report(white(true), 1250);
+  return d;
+}
+
+static void test_a_late_report_of_the_packet_before_is_no_verdict() {
+  DestinationIntent d = dimming_with_the_same_look();
+  d.tick(4300, true);
+  // Silence after that: the brightness was lost and goes again
+  CHECK(d.next(4300) == Action::SEND_BRIGHTNESS);
+}
+
+static void test_the_report_of_the_last_packet_without_a_change_is_one() {
+  DestinationIntent d = dimming_with_the_same_look();
+  d.report(white(true), 1400);
+  CHECK(d.next(1400) == Action::REQUEST_STATUS);
+}
+
+static void test_a_lost_report_does_not_hide_a_later_verdict() {
+  DestinationIntent d = dimming_with_the_same_look();
+  d.tick(4300, true);
+  d.sent(Action::SEND_BRIGHTNESS, 4300);
+  // The report of the first brightness packet never came, that is long enough ago
+  d.report(white(true), 4500);
+  CHECK(d.next(4500) == Action::REQUEST_STATUS);
+}
+
 void run_intent_tests() {
+  test_a_late_report_of_the_packet_before_is_no_verdict();
+  test_the_report_of_the_last_packet_without_a_change_is_one();
+  test_a_lost_report_does_not_hide_a_later_verdict();
   test_a_lost_switch_on_is_sent_again();
   test_an_off_report_after_switching_on_is_not_overruled();
   test_a_brightness_under_an_effect_stays_shown();

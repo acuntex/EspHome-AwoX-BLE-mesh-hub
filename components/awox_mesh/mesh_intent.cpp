@@ -141,6 +141,7 @@ void DestinationIntent::forget_if_idle_() {
   for (InFlight &in_flight : this->in_flight_)
     in_flight.count = 0;
   this->stale_asked_ = false;
+  this->unreported_ = 0;
   if (this->lapsed_) {
     this->lapsed_ = false;
     this->final_query_ = true;
@@ -186,6 +187,13 @@ bool DestinationIntent::report(const ReportValues &report, uint32_t now) {
   values[LOOK] = encode_look(look_of(report));
   values[BRIGHTNESS] = report.color_mode ? report.color_brightness : report.white_brightness;
 
+  // This report answers one packet. After long enough no other report is coming any more.
+  if (now - this->last_packet_ >= this->settings_.retry_delay_ms) {
+    this->unreported_ = 0;
+  } else if (this->unreported_ > 0) {
+    this->unreported_--;
+  }
+
   this->final_query_ = false;
   const bool open = this->has_open_wishes();
   const bool someone_else = open && this->someone_else_(values);
@@ -199,6 +207,8 @@ bool DestinationIntent::report(const ReportValues &report, uint32_t now) {
     bool unchanged = this->has_report_;
     for (int f = 0; f < FIELDS; f++)
       unchanged = unchanged && values[f] == this->reported_[f];
+    // Soon after the last packet and with more reports due, this one says nothing about the last packet
+    unchanged = unchanged && (this->unreported_ == 0 || now - this->last_packet_ >= LATE_REPORT_MS);
     for (int f = 0; f < FIELDS; f++) {
       Wish &wish = this->wishes_[f];
       // A field that did not change says nothing about what is still on its way
@@ -395,6 +405,12 @@ void DestinationIntent::sent(Action action, uint32_t now) {
   }
 
   const Field field = action == Action::SEND_POWER ? POWER : action == Action::SEND_LOOK ? LOOK : BRIGHTNESS;
+  if (now - this->last_packet_ >= this->settings_.retry_delay_ms)
+    this->unreported_ = 0;
+  if (this->unreported_ < UINT8_MAX)
+    this->unreported_++;
+  this->last_packet_ = now;
+
   auto mark = [now](Wish &wish) {
     wish.sent = true;
     wish.sent_at = now;

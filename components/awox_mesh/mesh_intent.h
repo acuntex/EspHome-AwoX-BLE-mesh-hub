@@ -143,6 +143,11 @@ class DestinationIntent {
   // A wish ran out while others were still open
   bool lapsed_ = false;
   uint32_t last_tick_ = 0;
+  // Packets whose report is still to come: a destination reports after each one, also when nothing changed
+  // (measured 0.18 s). Right after a packet a report may be the late one of the packet before.
+  static constexpr uint32_t LATE_REPORT_MS = 600;
+  uint8_t unreported_ = 0;
+  uint32_t last_packet_ = 0;
 };
 
 }  // namespace awox_mesh
