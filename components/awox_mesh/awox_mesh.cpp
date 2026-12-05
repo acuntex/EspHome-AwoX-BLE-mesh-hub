@@ -891,6 +891,7 @@ void AwoxMesh::command(int dest, const Command &command) {
     return;
   }
   Device *device = this->get_device(dest);
+  this->sender_.command_given(dest);
   this->sender_.destination(dest).command(command, esphome::millis());
   if (device == nullptr)
     return;
@@ -898,14 +899,13 @@ void AwoxMesh::command(int dest, const Command &command) {
   this->refresh(device);
 }
 
-void AwoxMesh::command_group(int dest, const Command &command) {
+void AwoxMesh::drop_group_members_(int dest) {
   const int group_id = dest - GROUP_DESTINATION;
   Group *group = nullptr;
   for (Group *candidate : this->mesh_groups_) {
     if (candidate->group_id == group_id)
       group = candidate;
   }
-
   // The group command replaces whatever its members were still waiting for
   std::vector<int> members, all;
   if (group != nullptr) {
@@ -920,7 +920,29 @@ void AwoxMesh::command_group(int dest, const Command &command) {
     if (device != nullptr && device->commanded)
       this->refresh(device);
   }
+}
 
+void AwoxMesh::scene_(int dest, int scene, bool store) {
+  if (scene < 0 || scene > 255) {
+    ESP_LOGW(TAG, "Scene numbers are 0 to 255, not %d", scene);
+    return;
+  }
+  if (!store && dest >= GROUP_DESTINATION)
+    this->drop_group_members_(dest);
+  this->sender_.set_scene(dest, scene, store);
+}
+
+void AwoxMesh::command_group(int dest, const Command &command) {
+  const int group_id = dest - GROUP_DESTINATION;
+  Group *group = nullptr;
+  for (Group *candidate : this->mesh_groups_) {
+    if (candidate->group_id == group_id)
+      group = candidate;
+  }
+
+  this->drop_group_members_(dest);
+
+  this->sender_.command_given(dest);
   this->sender_.destination(dest).command(command, esphome::millis());
   if (group == nullptr)
     return;

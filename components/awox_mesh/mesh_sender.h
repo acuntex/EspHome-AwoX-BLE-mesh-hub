@@ -58,8 +58,10 @@ class MeshSender {
 
   // Sets a duration of the color loop and asks for it afterwards
   void set_duration(int dest, bool fade, uint32_t milliseconds);
-  // Whether diagnostic questions for the destination still wait to be sent
   void set_scene(int dest, uint8_t scene, bool store);
+  // Before a command is handed to destination(): a recall not sent yet is off, a scene to store goes first
+  void command_given(int dest);
+  // Whether diagnostic questions for the destination still wait to be sent
   bool has_requests(int dest) const;
 
   // Whether any link can send. Call on changes.
@@ -78,6 +80,7 @@ class MeshSender {
     int dest;
     Request kind;
     uint32_t argument;
+    bool before_wishes = false;
   };
 
   enum class Pass { FIRST_SEND, RESEND, ASK };
