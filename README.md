@@ -362,8 +362,10 @@ A connection whose pairing does not answer within this time is disconnected. Fro
 
 #### `time_id` _(id - OPTIONAL)_
 
-A [time component](https://esphome.io/components/time/), for example `platform: homeassistant`. With it the hub sends
-the local time to all devices after connecting, as the AwoX app does. Without it nothing is sent.
+A [time component](https://esphome.io/components/time/). With it the hub sends the local time to all devices after
+connecting, as the AwoX app does. Without it nothing is sent. All time components of ESPHome set the same clock, so a
+second one, for example `homeassistant` next to `sntp`, is a fallback without naming it here. Set the same `timezone`
+on each.
 
 
 #### `min_rssi` _(number - OPTIONAL)_

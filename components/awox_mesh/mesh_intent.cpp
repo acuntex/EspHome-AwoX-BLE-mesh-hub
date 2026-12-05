@@ -362,7 +362,7 @@ Action DestinationIntent::next(uint32_t now) const {
     const bool asked_later = wish.queried && static_cast<int32_t>(wish.queried_at - wish.sent_at) >= 0;
     if (now - (asked_later ? wish.queried_at : wish.sent_at) < this->settings_.retry_delay_ms)
       continue;
-    // A command that changes nothing produces no report, so ask instead of sending it again
+    // The value is there but no report followed the packet: it or its report was lost, ask instead of sending again
     if (there && !asked_later) {
       ask = true;
     } else if (resend == Action::NONE) {

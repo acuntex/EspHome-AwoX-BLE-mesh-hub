@@ -7,3 +7,8 @@ packages:
   common: !include common.yaml
 
 api:
+
+# A second time source next to the sntp clock of common.yaml, which time_id names
+time:
+  - platform: homeassistant
+    id: ha_time
