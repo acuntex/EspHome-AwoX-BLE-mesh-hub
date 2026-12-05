@@ -11,6 +11,7 @@
 #include "device.h"
 
 #include "mesh_commands.h"
+#include "mesh_info.h"
 #include "mesh_report.h"
 #include "mesh_sender.h"
 
@@ -63,6 +64,9 @@ class MeshConnection : public esp32_ble_client::BLEClientBase {
   esp32_ble_client::BLECharacteristic *pair_char{nullptr};
 
   void setup_connection();
+  void read_node_info_();
+  // Handles of the device information characteristics being read, 0 for none
+  uint16_t info_handles_[INFO_COUNT]{};
 
   std::string combine_name_and_password() const;
 
@@ -110,6 +114,8 @@ class MeshConnection : public esp32_ble_client::BLEClientBase {
   bool is_paired_link() { return this->connected() && this->mesh_paired_; }
   // Such a link whose pause after the last packet is over
   bool ready_to_send();
+  // Standard device information of the connected node
+  std::string node_info[INFO_COUNT];
   void send(const Packet &packet);
 
   void connect_to(FoundDevice *found_device);

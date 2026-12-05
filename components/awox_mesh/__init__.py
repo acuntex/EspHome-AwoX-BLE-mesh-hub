@@ -199,8 +199,49 @@ _ENTITY_SCHEMAS = {
     ),
 }
 
+CONF_DIAGNOSTICS = "diagnostics"
+CONF_SIGNAL_STRENGTH = "signal_strength"
+# Diagnostic texts of a device with their default name, in the order of the enum Info in mesh_info.h
+DIAGNOSTICS = {
+    "firmware_version": "Firmware",
+    "hardware_version": "Hardware",
+    "model": "Model",
+    "manufacturer": "Manufacturer",
+    "product_id": "Product id",
+    "mac_address": "MAC address",
+    "mesh_groups": "Mesh groups",
+    "color_duration": "Color loop color duration",
+    "fade_duration": "Color loop fade duration",
+    "device_clock": "Device clock",
+    "schedules": "Schedules",
+}
+
 # Sensors of a device entry, with their default name
-_DEVICE_SENSORS = {CONF_POWER: "Power", CONF_VOLTAGE: "Voltage", CONF_ONLINE: "Online"}
+_DEVICE_SENSORS = {
+    CONF_POWER: "Power",
+    CONF_VOLTAGE: "Voltage",
+    CONF_ONLINE: "Online",
+    CONF_SIGNAL_STRENGTH: "Signal strength",
+    **DIAGNOSTICS,
+}
+
+_DIAGNOSTIC_OPTIONS = {
+    # All of the following at once
+    cv.Optional(CONF_DIAGNOSTICS): cv.boolean,
+    cv.Optional(CONF_SIGNAL_STRENGTH): sensor.sensor_schema(
+        unit_of_measurement="dBm",
+        accuracy_decimals=0,
+        device_class="signal_strength",
+        state_class=STATE_CLASS_MEASUREMENT,
+        entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+    ),
+    **{
+        cv.Optional(key): text_sensor.text_sensor_schema(
+            entity_category=ENTITY_CATEGORY_DIAGNOSTIC
+        )
+        for key in DIAGNOSTICS
+    },
+}
 
 
 def _mesh_entity_schema(
@@ -235,6 +276,9 @@ def _mesh_entity_schema(
                 raise cv.Invalid(f"'{key}' is not supported: {reason}", path=[key])
         # `name` names the sub-device; the entity itself has no name so HA shows the device name
         config[CONF_DEVICE_NAME] = config[CONF_NAME]
+        if config.get(CONF_DIAGNOSTICS) is True:
+            for key in (CONF_SIGNAL_STRENGTH, *DIAGNOSTICS):
+                config.setdefault(key, {})
         config[CONF_NAME] = "None"
         # Derived from the mesh id so HA keeps the same device when the list is reordered
         config.setdefault(CONF_DEVICE_ID, f"{device_id_prefix}{config[id_key]}")
@@ -254,7 +298,7 @@ DEVICE_SCHEMA = _mesh_entity_schema(
     CONF_MESH_ID,
     cv.int_range(min=1, max=GROUP_DEST_OFFSET - 1),
     "awox_mesh_",
-    extra_options={cv.Optional(CONF_ONLINE): _ONLINE_SCHEMA},
+    extra_options={cv.Optional(CONF_ONLINE): _ONLINE_SCHEMA, **_DIAGNOSTIC_OPTIONS},
 )
 GROUP_SCHEMA = _mesh_entity_schema(
     CONF_GROUP_ID,
@@ -421,6 +465,12 @@ async def _register_entity(var: cg.MockObj, dest: int, entry: ConfigType) -> Non
             # The effects of the mesh are added from C++; since ESPHome 2026.12 only code generation that knows of
             # effects compiles them in
             cg.add_define("USE_LIGHT_EFFECTS")
+    if (signal_config := entry.get(CONF_SIGNAL_STRENGTH)) is not None:
+        cg.add(entity.set_signal_sensor(await sensor.new_sensor(signal_config)))
+    for index, key in enumerate(DIAGNOSTICS):
+        if (info_config := entry.get(key)) is not None:
+            info = await text_sensor.new_text_sensor(info_config)
+            cg.add(entity.set_info_sensor(index, info))
     if (online_config := entry.get(CONF_ONLINE)) is not None:
         online = await binary_sensor.new_binary_sensor(online_config)
         cg.add(entity.set_online_sensor(online))

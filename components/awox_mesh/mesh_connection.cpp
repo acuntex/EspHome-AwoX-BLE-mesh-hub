@@ -76,6 +76,10 @@ void MeshConnection::set_address(uint64_t address) {
     this->mesh_paired_ = false;
     this->status_wanted_ = false;
     this->time_wanted_ = false;
+    for (size_t i = 0; i < INFO_COUNT; i++) {
+      this->info_handles_[i] = 0;
+      this->node_info[i].clear();
+    }
     this->disconnect_callback();
 
     this->release_linked_mesh_ids();
@@ -243,6 +247,16 @@ bool MeshConnection::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
     case ESP_GATTC_READ_CHAR_EVT: {
       if (param->read.conn_id != this->get_conn_id())
         break;
+      if (this->pair_char == nullptr || param->read.handle != this->pair_char->handle) {
+        for (size_t i = 0; i < INFO_COUNT; i++) {
+          if (param->read.status == ESP_GATT_OK && this->info_handles_[i] == param->read.handle) {
+            std::string value((const char *) param->read.value, param->read.value_len);
+            // Zero terminated strings
+            this->node_info[i] = value.substr(0, value.find('\0'));
+          }
+        }
+        break;
+      }
       if (param->read.status != ESP_GATT_OK) {
         ESP_LOGW(TAG, "Error reading char at handle %d, status=%d", param->read.handle, param->read.status);
         // Without the pairing answer the link is useless
@@ -271,6 +285,7 @@ bool MeshConnection::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
           }
 
           this->time_wanted_ = true;
+          this->read_node_info_();
           // The mesh asks for the status when the first link comes up, a further one has to ask itself
           this->status_wanted_ = this->mesh_->has_other_paired_link(this);
 
@@ -493,9 +508,30 @@ void MeshConnection::handle_packet(std::string &packet) {
         return;
       }
       device->groups_known = true;
+      this->mesh_->set_info(device, Info::GROUPS, format_groups(report.groups, report.group_count));
       for (size_t i = 0; i < report.group_count; i++) {
         ESP_LOGD(TAG, "Group report, dev [%u] %d", mesh_id, report.groups[i]);
         this->mesh_->get_group(report.groups[i], device);
+      }
+      return;
+
+    case ReportKind::COLOR_DURATION:
+    case ReportKind::FADE_DURATION:
+    case ReportKind::SCHEDULES:
+    case ReportKind::CLOCK:
+      device = this->mesh_->get_device(mesh_id);
+      if (device == nullptr)
+        return;
+      if (report.kind == ReportKind::CLOCK) {
+        this->mesh_->set_info(
+            device, Info::CLOCK,
+            format_clock(report.year, report.month, report.day, report.hour, report.minute, report.second));
+      } else if (report.kind == ReportKind::SCHEDULES) {
+        this->mesh_->set_info(device, Info::SCHEDULES, format_hex(report.raw, sizeof(report.raw)));
+      } else {
+        this->mesh_->set_info(device,
+                              report.kind == ReportKind::COLOR_DURATION ? Info::COLOR_DURATION : Info::FADE_DURATION,
+                              std::to_string(report.duration));
       }
       return;
 
@@ -609,6 +645,19 @@ Packet counter runs between 1 and 0xffffff, as in the app.
   std::string enc_packet = this->encrypt_packet(packet);
 
   return enc_packet;
+}
+
+void MeshConnection::read_node_info_() {
+  static const std::pair<Info, uint16_t> CHARACTERISTICS[] = {
+      {Info::MODEL, 0x2A24}, {Info::FIRMWARE, 0x2A26}, {Info::HARDWARE, 0x2A27}, {Info::MANUFACTURER, 0x2A29}};
+  for (const auto &entry : CHARACTERISTICS) {
+    auto *characteristic = this->get_characteristic(esp32_ble_tracker::ESPBTUUID::from_uint16(0x180A),
+                                                    esp32_ble_tracker::ESPBTUUID::from_uint16(entry.second));
+    if (characteristic == nullptr)
+      continue;
+    this->info_handles_[static_cast<size_t>(entry.first)] = characteristic->handle;
+    esp_ble_gattc_read_char(this->get_gattc_if(), this->get_conn_id(), characteristic->handle, ESP_GATT_AUTH_REQ_NONE);
+  }
 }
 
 bool MeshConnection::ready_to_send() {

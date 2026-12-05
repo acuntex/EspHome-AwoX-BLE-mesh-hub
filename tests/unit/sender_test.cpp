@@ -270,6 +270,19 @@ static void test_long_durations_are_not_cut_off() {
   CHECK(s.take(1000, any, p) && is(p, 7, C_SEQUENCE_FADE_DURATION, bytes({4, 3, 2, 1})));
 }
 
+static void test_queries_for_diagnostics() {
+  MeshSender s = connected({});
+  Packet p;
+  s.request(7, Request::COLOR_DURATION_QUERY);
+  CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_DEVICE_INFO_QUERY, bytes({0x10, 0x01})));
+  s.request(7, Request::FADE_DURATION_QUERY);
+  CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_DEVICE_INFO_QUERY, bytes({0x10, 0x02})));
+  s.request(7, Request::SCHEDULE_QUERY);
+  CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_DEVICE_INFO_QUERY, bytes({0x10, 0x07})));
+  s.request(7, Request::CLOCK_QUERY);
+  CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_GET_TIME, bytes({0x10})));
+}
+
 static void test_durations_go_before_their_effect() {
   MeshSender s = connected({1});
   s.request(1, Request::FADE_DURATION, 1);
@@ -451,6 +464,7 @@ void run_sender_tests() {
   test_a_lost_answer_after_connecting_does_not_cost_the_command();
   test_one_request_per_destination_and_kind();
   test_long_durations_are_not_cut_off();
+  test_queries_for_diagnostics();
   test_durations_go_before_their_effect();
   test_durations_stay_with_their_effect_among_others();
   test_asks_what_is_true_when_the_window_ends();
