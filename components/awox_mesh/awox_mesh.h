@@ -199,8 +199,6 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   void set_disco_rate(int per_second) { this->disco_.set_rate(per_second); }
   void set_disco_auto_off(int minutes) { this->disco_.set_auto_off(minutes); }
 
-  // MEASURE (temporary): a raw packet past the sender, as fast as it is called
-  void measure_color(int dest, int red, int green, int blue);
   // For lambdas: save what a device or group shows as scene `scene` in the lamps, or bring it back
   void store_scene(int dest, int scene) { this->scene_(dest, scene, true); }
   void recall_scene(int dest, int scene) { this->scene_(dest, scene, false); }
