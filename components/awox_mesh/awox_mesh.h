@@ -11,6 +11,9 @@
 #include "esphome/core/automation.h"
 #include "esphome/core/component.h"
 #include "esphome/core/defines.h"
+#ifdef USE_TIME
+#include "esphome/components/time/real_time_clock.h"
+#endif
 #ifdef USE_SENSOR
 #include "esphome/components/sensor/sensor.h"
 #endif
@@ -156,6 +159,11 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   }
 
   void set_pairing_timeout(uint32_t timeout) { this->pairing_timeout_ = timeout; }
+#ifdef USE_TIME
+  void set_clock(time::RealTimeClock *clock) { this->clock_ = clock; }
+#endif
+  // The data of the time packet, false while there is no clock or it is not set yet
+  bool time_packet_data(std::string &data);
   void set_command_window(uint32_t window) { this->sender_.set_window(window); }
   void set_retry_delay(uint32_t delay) { this->sender_.set_retry_delay(delay); }
 
@@ -193,6 +201,9 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   const char *version_{"unknown"};
   std::vector<MeshConnection *> connections_{};
   MeshSender sender_{};
+#ifdef USE_TIME
+  time::RealTimeClock *clock_{nullptr};
+#endif
   bool started_{false};
   uint32_t pairing_timeout_{5000};
   std::vector<FoundDevice *> found_devices_{};

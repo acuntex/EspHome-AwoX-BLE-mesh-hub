@@ -2,6 +2,8 @@
 #include "check.h"
 #include "mesh_rules.h"
 
+#include <string>
+
 using namespace esphome::awox_mesh;
 
 static void test_the_link_that_has_a_device_sends_to_it() {
@@ -84,7 +86,14 @@ static void test_remotes_and_sensors_are_no_way_into_the_mesh() {
   CHECK(may_be_entry(odd, sizeof(odd)) && may_be_entry(nullptr, 0));
 }
 
+// As the app writes it (read in the app): year lowest byte first, then month, day, hour, minute, second
+static void test_the_time_packet() {
+  const std::string data = time_data(2026, 12, 5, 8, 30, 15);
+  CHECK(data == std::string({static_cast<char>(0xEA), 0x07, 12, 5, 8, 30, 15}));
+}
+
 void run_rules_tests() {
+  test_the_time_packet();
   test_the_packet_counter();
   test_remotes_and_sensors_are_no_way_into_the_mesh();
   test_the_link_that_has_a_device_sends_to_it();

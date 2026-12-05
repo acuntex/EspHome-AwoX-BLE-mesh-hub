@@ -737,6 +737,20 @@ void AwoxMesh::send_next() {
   }
 }
 
+bool AwoxMesh::time_packet_data(std::string &data) {
+#ifdef USE_TIME
+  if (this->clock_ == nullptr)
+    return false;
+  const ESPTime now = this->clock_->now();
+  if (!now.is_valid())
+    return false;
+  data = time_data(now.year, now.month, now.day_of_month, now.hour, now.minute, now.second);
+  return true;
+#else
+  return false;
+#endif
+}
+
 void AwoxMesh::apply_shown(Device *device) {
   device->set_shown(this->sender_.destination(device->mesh_id).overlay(device->reported_values));
 }

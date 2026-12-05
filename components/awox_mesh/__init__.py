@@ -11,6 +11,7 @@ from esphome.components import (
     sensor,
     switch,
     text_sensor,
+    time,
 )
 import esphome.config_validation as cv
 from esphome.const import (
@@ -29,6 +30,7 @@ from esphome.const import (
     CONF_POWER,
     CONF_RESTORE_MODE,
     CONF_RESTORE_STATE,
+    CONF_TIME_ID,
     CONF_TYPE,
     CONF_VOLTAGE,
     DEVICE_CLASS_CONNECTIVITY,
@@ -331,6 +333,8 @@ CONFIG_SCHEMA = cv.All(
                 for key, instead in _REMOVED_COMMAND_OPTIONS.items()
             },
             cv.Optional(CONF_PAIRING_TIMEOUT, default="5s"): _TIMING,
+            # With a clock the devices get the time after connecting, as the app does it
+            cv.Optional(CONF_TIME_ID): cv.use_id(time.RealTimeClock),
             cv.Optional(CONF_MIN_RSSI): cv.int_range(min=-100, max=-10),
             cv.Optional(CONF_ALLOWED_MESH_IDS, default=[]): cv.ensure_list(cv.int_),
             cv.Optional(CONF_ALLOWED_ADDRESSES, default=[]): cv.ensure_list(
@@ -459,6 +463,9 @@ async def to_code(config: ConfigType) -> None:
     cg.add(var.set_pairing_timeout(config[CONF_PAIRING_TIMEOUT]))
     cg.add(var.set_command_window(config[CONF_COMMAND_WINDOW]))
     cg.add(var.set_retry_delay(config[CONF_RETRY_DELAY]))
+
+    if (time_id := config.get(CONF_TIME_ID)) is not None:
+        cg.add(var.set_clock(await cg.get_variable(time_id)))
 
     for mesh_id in config[CONF_ALLOWED_MESH_IDS]:
         cg.add(var.add_allowed_mesh_id(mesh_id))
