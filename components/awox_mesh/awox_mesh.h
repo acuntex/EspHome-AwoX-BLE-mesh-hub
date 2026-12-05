@@ -27,6 +27,7 @@
 #include "group_state.h"
 #include "mesh_rules.h"
 #include "disco.h"
+#include "ledfx.h"
 #include "mesh_sender.h"
 #include "device.h"
 #include "group.h"
@@ -83,8 +84,15 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   std::vector<LinkView> link_views_();
   void scene_(int dest, int scene, bool store);
   void set_group_(int mesh_id, int group, bool member);
-  // Stops the disco. The members are restored once there is a link.
-  void end_disco_();
+  // A show is a disco or a LedFx stream: colors sent past the sender, the panels restored afterwards
+  bool show_running_() const { return this->disco_.running() || this->ledfx_show_; }
+  void start_show_(const std::vector<int> &members, const std::vector<int> &destinations);
+  // Ends the show. The members are restored once there is a link.
+  void end_show_();
+  // A command or scene reaching the show ends it, and disarms the receiver
+  void stop_show_for_command_();
+  void run_ledfx_();
+  void send_show_color_(int dest, uint8_t red, uint8_t green, uint8_t blue);
   // Restores what waits for it, `command` (nullptr for none) on top for the devices `dest` reaches
   void restore_after_disco_(int dest, const Command *command);
   void run_disco_();
@@ -192,12 +200,24 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   // is restored.
   void disco_start(int group);
   void disco_stop() {
-    this->end_disco_();
+    if (this->disco_.running())
+      this->end_show_();
     this->restore_after_disco_(0, nullptr);
   }
   bool disco_running() const { return this->disco_.running(); }
   void set_disco_rate(int per_second) { this->disco_.set_rate(per_second); }
   void set_disco_auto_off(int minutes) { this->disco_.set_auto_off(minutes); }
+
+  // For lambdas: take colors from LedFx (DDP). Armed, it takes over the panels while frames arrive and restores them
+  // after 10 s of silence. A command to one of them, or a disco, disarms it.
+  void ledfx_start();
+  void ledfx_stop();
+  bool ledfx_running() const { return this->ledfx_armed_; }
+  // "g201, g202, 20051": one pixel per entry, group or device
+  void set_ledfx_layout(const std::string &layout);
+  void set_ledfx_rate(int per_second) { this->ledfx_.set_rate(per_second); }
+  // The data of a UDP packet to the DDP port
+  void ledfx_packet(const uint8_t *data, size_t size);
 
   // For lambdas: save what a device or group shows as scene `scene` in the lamps, or bring it back
   void store_scene(int dest, int scene) { this->scene_(dest, scene, true); }
@@ -252,6 +272,11 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   MeshSender sender_{};
   Disco disco_{};
   int disco_group_{0};
+  LedReceiver ledfx_{};
+  bool ledfx_armed_{false};
+  bool ledfx_show_{false};
+  // What the running or just ended show sends to
+  std::vector<int> show_destinations_{};
   // All devices of the disco group, and what those that were reachable showed before
   std::vector<int> disco_members_{};
   std::vector<std::pair<int, ReportValues>> disco_before_{};
