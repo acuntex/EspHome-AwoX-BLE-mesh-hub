@@ -758,8 +758,7 @@ bool AwoxMesh::time_packet_data(std::string &data) {
 }
 
 void AwoxMesh::set_duration(int dest, bool fade, uint32_t milliseconds) {
-  this->sender_.request(dest, fade ? Request::FADE_DURATION : Request::COLOR_DURATION, milliseconds);
-  this->sender_.request(dest, fade ? Request::FADE_DURATION_QUERY : Request::COLOR_DURATION_QUERY);
+  this->sender_.set_duration(dest, fade, milliseconds);
 }
 
 void AwoxMesh::on_duration(Device *device, bool fade, uint32_t milliseconds) {
@@ -769,13 +768,14 @@ void AwoxMesh::on_duration(Device *device, bool fade, uint32_t milliseconds) {
 }
 
 void AwoxMesh::on_schedule(Device *device, const uint8_t *data, size_t size) {
+  ESP_LOGD(TAG, "Schedule reply of device %d: %s", device->mesh_id, format_hex(data, size).c_str());
   ScheduleSlot slot;
   std::string text;
   if (!decode_schedule(data, size, slot, text)) {
-    ESP_LOGD(TAG, "Schedule of device %d not understood: %s", device->mesh_id, format_hex(data, size).c_str());
     return;
   }
   device->schedule_slots[static_cast<size_t>(slot)] = text;
+  device->schedule_slots_answered |= 1 << static_cast<size_t>(slot);
   this->set_info(device, Info::SCHEDULES, format_schedules(device->schedule_slots));
 }
 
@@ -811,10 +811,12 @@ void AwoxMesh::collect_diagnostics() {
         if (asked_again(static_cast<Info>(i)))
           device->info[i].clear();
       }
-      for (std::string &slot : device->schedule_slots)
-        slot.clear();
+      // The texts stay shown until the answers replace them
+      device->schedule_slots_answered = 0;
     }
-    if (!device->online || device->entity == nullptr || device->diagnostics_requests >= 3)
+    // An attempt only counts once the questions of the one before have left
+    if (!device->online || device->entity == nullptr || device->diagnostics_requests >= 3 ||
+        this->sender_.has_requests(device->mesh_id))
       continue;
     bool asked = false;
     auto ask = [&](bool wanted, Info info, Request request) {
@@ -831,7 +833,7 @@ void AwoxMesh::collect_diagnostics() {
     ask(entity->wants_info(Info::CLOCK), Info::CLOCK, Request::CLOCK_QUERY);
     if (entity->wants_info(Info::SCHEDULES)) {
       for (size_t slot = 0; slot < SCHEDULE_SLOTS; slot++) {
-        if (device->schedule_slots[slot].empty()) {
+        if ((device->schedule_slots_answered & (1 << slot)) == 0) {
           this->sender_.request(device->mesh_id, Request::SCHEDULE_QUERY, slot);
           asked = true;
         }

@@ -288,6 +288,48 @@ static void test_queries_for_diagnostics() {
   CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_GET_TIME, bytes({0x10})));
 }
 
+// Fault: a query already waiting swallowed the one after the setting, the old value then stayed shown
+static void test_a_set_duration_is_asked_for_afterwards() {
+  MeshSender s = connected({});
+  Packet p;
+  s.request(7, Request::COLOR_DURATION_QUERY);
+  s.set_duration(7, false, 9000);
+  CHECK(s.take(1000, any, p) && p.command == C_SEQUENCE_COLOR_DURATION);
+  CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_DEVICE_INFO_QUERY, bytes({0x10, 0x01})));
+  CHECK(!s.take(1000, any, p));
+}
+
+// Fault: a setting waited behind all diagnostic queries
+static void test_a_setting_goes_before_the_queries() {
+  MeshSender s = connected({});
+  Packet p;
+  s.request(1, Request::CLOCK_QUERY);
+  s.request(2, Request::CLOCK_QUERY);
+  s.set_duration(7, true, 2000);
+  CHECK(s.take(1000, any, p) && p.dest == 7 && p.command == C_SEQUENCE_FADE_DURATION);
+}
+
+static void test_a_setting_without_a_link_is_dropped() {
+  MeshSender s = connected({});
+  Packet p;
+  s.set_link_up(false);
+  s.set_duration(7, true, 2000);
+  s.set_link_up(true);
+  s.take(1000, any, p);  // the status of all
+  CHECK(s.take(1200, any, p) && p.command == COMMAND_DEVICE_INFO_QUERY);
+  CHECK(!s.take(1400, any, p));
+}
+
+static void test_whether_requests_of_a_destination_wait() {
+  MeshSender s = connected({});
+  Packet p;
+  CHECK(!s.has_requests(7));
+  s.request(7, Request::CLOCK_QUERY);
+  CHECK(s.has_requests(7) && !s.has_requests(8));
+  s.take(1000, any, p);
+  CHECK(!s.has_requests(7));
+}
+
 static void test_durations_go_before_their_effect() {
   MeshSender s = connected({1});
   s.request(1, Request::FADE_DURATION, 1);
@@ -470,6 +512,10 @@ void run_sender_tests() {
   test_one_request_per_destination_and_kind();
   test_long_durations_are_not_cut_off();
   test_queries_for_diagnostics();
+  test_a_set_duration_is_asked_for_afterwards();
+  test_a_setting_goes_before_the_queries();
+  test_a_setting_without_a_link_is_dropped();
+  test_whether_requests_of_a_destination_wait();
   test_durations_go_before_their_effect();
   test_durations_stay_with_their_effect_among_others();
   test_asks_what_is_true_when_the_window_ends();

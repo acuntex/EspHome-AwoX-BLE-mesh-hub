@@ -116,12 +116,35 @@ void MeshSender::request(int dest, Request kind, uint32_t argument) {
   this->requests_.push_back({dest, kind, argument});
 }
 
+static bool is_setting(Request kind) { return kind == Request::FADE_DURATION || kind == Request::COLOR_DURATION; }
+
+void MeshSender::set_duration(int dest, bool fade, uint32_t milliseconds) {
+  const Request query = fade ? Request::FADE_DURATION_QUERY : Request::COLOR_DURATION_QUERY;
+  // A question already waiting would be answered with the value from before
+  for (auto it = this->requests_.begin(); it != this->requests_.end();)
+    it = it->dest == dest && it->kind == query ? this->requests_.erase(it) : it + 1;
+  // Without a link a setting would arrive at some later time nobody expects: only ask then
+  if (this->link_up_)
+    this->request(dest, fade ? Request::FADE_DURATION : Request::COLOR_DURATION, milliseconds);
+  this->request(dest, query);
+}
+
+bool MeshSender::has_requests(int dest) const {
+  for (const Pending &pending : this->requests_) {
+    if (pending.dest == dest)
+      return true;
+  }
+  return false;
+}
+
 void MeshSender::set_link_up(bool up) {
   if (up == this->link_up_)
     return;
   this->link_up_ = up;
   this->ask_all_ = up;
   if (!up) {
+    for (auto it = this->requests_.begin(); it != this->requests_.end();)
+      it = is_setting(it->kind) ? this->requests_.erase(it) : it + 1;
     for (auto &entry : this->destinations_)
       entry.second.link_lost();
   }
@@ -206,10 +229,13 @@ bool MeshSender::take(uint32_t now, const std::function<bool(int)> &can_take, Pa
     if (this->take_wish_(pass, now, can_take, packet))
       return true;
   }
-  for (auto pending = this->requests_.begin(); pending != this->requests_.end(); ++pending) {
-    if (can_take(pending->dest)) {
-      this->take_request_(pending, now, packet);
-      return true;
+  // What a user set goes before the questions
+  for (bool settings : {true, false}) {
+    for (auto pending = this->requests_.begin(); pending != this->requests_.end(); ++pending) {
+      if (is_setting(pending->kind) == settings && can_take(pending->dest)) {
+        this->take_request_(pending, now, packet);
+        return true;
+      }
     }
   }
   return false;
