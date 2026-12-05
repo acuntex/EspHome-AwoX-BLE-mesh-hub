@@ -47,6 +47,8 @@ class MeshConnection : public esp32_ble_client::BLEClientBase {
 
   std::string random_key;
   std::string session_key;
+  // The devices get the time once per link, as soon as the clock is set
+  bool time_wanted_ = false;
   // Set to have the status of all devices requested, at most once per interval
   bool status_wanted_ = false;
   uint32_t status_requested_at_ = 0;
