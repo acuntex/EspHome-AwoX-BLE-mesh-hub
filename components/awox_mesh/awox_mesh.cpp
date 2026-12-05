@@ -891,7 +891,13 @@ void AwoxMesh::command(int dest, const Command &command) {
     return;
   }
   Device *device = this->get_device(dest);
-  this->sender_.command_given(dest);
+  std::vector<int> groups;
+  if (device != nullptr) {
+    for (Group *group : device->get_groups())
+      groups.push_back(group->group_id);
+  }
+  for (int touched : touched_by_command(dest, {}, groups))
+    this->sender_.command_given(touched);
   this->sender_.destination(dest).command(command, esphome::millis());
   if (device == nullptr)
     return;
@@ -915,6 +921,7 @@ void AwoxMesh::drop_group_members_(int dest) {
   for (Device *device : this->mesh_devices_)
     all.push_back(device->mesh_id);
   for (int mesh_id : replaced_by_group_command(group_id, members, all)) {
+    this->sender_.command_given(mesh_id);
     this->sender_.destination(mesh_id).drop();
     Device *device = this->get_device(mesh_id);
     if (device != nullptr && device->commanded)
@@ -927,9 +934,19 @@ void AwoxMesh::scene_(int dest, int scene, bool store) {
     ESP_LOGW(TAG, "Scene numbers are 0 to 255, not %d", scene);
     return;
   }
-  if (!store && dest >= GROUP_DESTINATION)
+  if (!this->sender_.set_scene(dest, scene, store)) {
+    ESP_LOGW(TAG, "No connection to the mesh, scene %d is ignored", scene);
+    return;
+  }
+  if (store)
+    return;
+  if (dest >= GROUP_DESTINATION) {
     this->drop_group_members_(dest);
-  this->sender_.set_scene(dest, scene, store);
+    return;
+  }
+  Device *device = this->get_device(dest);
+  if (device != nullptr && device->commanded)
+    this->refresh(device);
 }
 
 void AwoxMesh::command_group(int dest, const Command &command) {

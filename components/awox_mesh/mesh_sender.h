@@ -58,7 +58,8 @@ class MeshSender {
 
   // Sets a duration of the color loop and asks for it afterwards
   void set_duration(int dest, bool fade, uint32_t milliseconds);
-  void set_scene(int dest, uint8_t scene, bool store);
+  // False without a link, a scene is not sent later
+  bool set_scene(int dest, uint8_t scene, bool store);
   // Before a command is handed to destination(): a recall not sent yet is off, a scene to store goes first
   void command_given(int dest);
   // Whether diagnostic questions for the destination still wait to be sent

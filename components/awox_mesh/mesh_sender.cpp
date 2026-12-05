@@ -137,14 +137,21 @@ void MeshSender::set_duration(int dest, bool fade, uint32_t milliseconds) {
   this->request(dest, query);
 }
 
-void MeshSender::set_scene(int dest, uint8_t scene, bool store) {
+bool MeshSender::set_scene(int dest, uint8_t scene, bool store) {
   // Like every setting: not for some later time
   if (!this->link_up_)
-    return;
+    return false;
+  // Asked again it takes its turn anew
+  for (auto it = this->requests_.begin(); it != this->requests_.end();) {
+    const bool same = it->dest == dest && it->kind == (store ? Request::STORE_SCENE : Request::LOAD_SCENE) &&
+                      (!store || it->argument == scene);
+    it = same ? this->requests_.erase(it) : it + 1;
+  }
   // A recalled scene replaces what was still wanted of the destination
   if (!store)
     this->destination(dest).drop();
   this->request(dest, store ? Request::STORE_SCENE : Request::LOAD_SCENE, scene);
+  return true;
 }
 
 void MeshSender::command_given(int dest) {
@@ -213,14 +220,6 @@ bool MeshSender::take_wish_(Pass pass, uint32_t now, const std::function<bool(in
     if (belongs != pass)
       continue;
     this->last_served_ = dest;
-    for (auto pending = this->requests_.begin(); pending != this->requests_.end(); ++pending) {
-      if (pending->dest == dest && pending->before_wishes) {
-        // Still this destination's turn afterwards
-        this->last_served_ = dest - 1;
-        this->take_request_(pending, now, packet);
-        return true;
-      }
-    }
     if (action == Action::REQUEST_STATUS) {
       packet = request_packet(dest, Request::STATUS, 0);
       this->status_sent_(dest, now);
@@ -261,6 +260,13 @@ bool MeshSender::take(uint32_t now, const std::function<bool(int)> &can_take, Pa
     packet = request_packet(BROADCAST_DESTINATION, Request::STATUS, 0);
     this->status_sent_(BROADCAST_DESTINATION, now);
     return true;
+  }
+  // A scene to be stored as things were before newer commands
+  for (auto pending = this->requests_.begin(); pending != this->requests_.end(); ++pending) {
+    if (pending->before_wishes && can_take(pending->dest)) {
+      this->take_request_(pending, now, packet);
+      return true;
+    }
   }
   for (Pass pass : {Pass::FIRST_SEND, Pass::RESEND, Pass::ASK}) {
     if (this->take_wish_(pass, now, can_take, packet))

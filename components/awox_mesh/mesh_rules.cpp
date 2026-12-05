@@ -82,5 +82,17 @@ std::string time_data(int year, int month, int day, int hour, int minute, int se
           static_cast<char>(second)};
 }
 
+std::vector<int> touched_by_command(int dest, const std::vector<int> &members, const std::vector<int> &groups) {
+  std::vector<int> touched{dest};
+  if (dest >= GROUP_DESTINATION) {
+    touched.insert(touched.end(), members.begin(), members.end());
+  } else {
+    for (int group : groups)
+      touched.push_back(GROUP_DESTINATION + group);
+    touched.push_back(GROUP_DESTINATION);
+  }
+  return touched;
+}
+
 }  // namespace awox_mesh
 }  // namespace esphome
