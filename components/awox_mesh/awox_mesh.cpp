@@ -896,8 +896,12 @@ void AwoxMesh::command(int dest, const Command &command) {
     for (Group *group : device->get_groups())
       groups.push_back(group->group_id);
   }
-  for (int touched : touched_by_command(dest, {}, groups))
-    this->sender_.command_given(touched);
+  // This device's scenes are replaced, those of its groups and of everyone only partly
+  this->sender_.command_given(dest);
+  for (int touched : touched_by_command(dest, groups)) {
+    if (touched != dest)
+      this->sender_.command_overlaps(touched);
+  }
   this->sender_.destination(dest).command(command, esphome::millis());
   if (device == nullptr)
     return;
@@ -960,6 +964,8 @@ void AwoxMesh::command_group(int dest, const Command &command) {
   this->drop_group_members_(dest);
 
   this->sender_.command_given(dest);
+  if (dest != GROUP_DESTINATION)
+    this->sender_.command_overlaps(GROUP_DESTINATION);
   this->sender_.destination(dest).command(command, esphome::millis());
   if (group == nullptr)
     return;

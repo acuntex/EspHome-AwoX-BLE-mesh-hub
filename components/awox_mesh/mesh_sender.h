@@ -62,6 +62,8 @@ class MeshSender {
   bool set_scene(int dest, uint8_t scene, bool store);
   // Before a command is handed to destination(): a recall not sent yet is off, a scene to store goes first
   void command_given(int dest);
+  // A command to only a part of `dest`: scenes waiting for it still count and go first
+  void command_overlaps(int dest);
   // Whether diagnostic questions for the destination still wait to be sent
   bool has_requests(int dest) const;
 
