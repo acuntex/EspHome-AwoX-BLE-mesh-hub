@@ -313,6 +313,11 @@ def _mesh_entity_schema(
                 sensor_config.setdefault(CONF_DEVICE_ID, config[CONF_DEVICE_ID])
         if default_icon is not None:
             config.setdefault(CONF_ICON, default_icon)
+        # Only lights with colors have a color loop
+        if str(config.get(CONF_TYPE, "")).upper() != "RGB":
+            for key in DURATION_NUMBERS:
+                if key in config:
+                    raise cv.Invalid(f"'{key}' needs a light of type RGB", path=[key])
         return typed(config)
 
     return validator
@@ -492,7 +497,7 @@ async def _register_entity(var: cg.MockObj, dest: int, entry: ConfigType) -> Non
     for fade, key in enumerate(DURATION_NUMBERS):
         if (number_config := entry.get(key)) is not None:
             duration = await number.new_number(
-                number_config, var, dest, bool(fade), min_value=0, max_value=60000, step=100
+                number_config, var, dest, bool(fade), min_value=0, max_value=600000, step=1
             )
             cg.add(entity.set_duration_number(bool(fade), duration))
     if (signal_config := entry.get(CONF_SIGNAL_STRENGTH)) is not None:
