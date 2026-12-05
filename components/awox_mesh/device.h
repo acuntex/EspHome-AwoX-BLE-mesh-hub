@@ -65,6 +65,7 @@ class Device : public MeshDestination {
   std::string state_as_string() override;
 
   void add_group(Group *group);
+  void clear_groups() { this->groups_.clear(); }
 
   std::vector<Group *> get_groups() const override;
 };
