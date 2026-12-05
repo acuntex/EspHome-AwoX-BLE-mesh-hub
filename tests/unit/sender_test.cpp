@@ -332,7 +332,8 @@ static void test_whether_requests_of_a_destination_wait() {
   s.request(7, Request::POWER_MEASUREMENT);
   s.request(7, Request::DEVICE_INFO);
   CHECK(!s.has_requests(7));
-  for (Request kind : {Request::COLOR_DURATION_QUERY, Request::FADE_DURATION_QUERY, Request::SCHEDULE_QUERY}) {
+  for (Request kind : {Request::COLOR_DURATION_QUERY, Request::FADE_DURATION_QUERY, Request::SCHEDULE_QUERY,
+                       Request::CLOCK_QUERY}) {
     s.request(8, kind);
     CHECK(s.has_requests(8));
     while (s.take(1000, any, p)) {
