@@ -157,6 +157,8 @@ class DestinationIntent {
   uint32_t last_packet_ = 0;
   // See restore()
   static constexpr uint32_t LEFT_OVER_MS = 1000;
+  // Colors of a show come late: copies were seen about 3 s after the last packet
+  static constexpr uint32_t LATE_COLOR_MS = 5000;
   bool restoring_ = false;
 };
 

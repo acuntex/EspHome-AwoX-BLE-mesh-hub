@@ -16,6 +16,7 @@ static constexpr uint32_t BACK_OFF_MS = 20000;
 static constexpr uint32_t BACK_OFF_ALONE_MS = 5000;
 static constexpr uint32_t INFO_REPEAT_MS = 5000;
 static constexpr uint8_t GROUP_INFO_REQUESTS = 5;
+static constexpr uint32_t GROUP_INFO_LATER_MS = 60000;
 
 static bool has(const std::vector<int> &ids, int id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); }
 
@@ -58,8 +59,9 @@ bool may_connect_again(uint8_t failures, uint32_t since_failure, bool has_active
 }
 
 bool device_info_due(bool identified, bool groups_known, uint8_t requests, uint32_t requested_at, uint32_t now) {
-  const bool missing = !identified || (!groups_known && requests < GROUP_INFO_REQUESTS);
-  return missing && requested_at > 0 && now - requested_at > INFO_REPEAT_MS;
+  // Groups are asked for a few times quickly and then now and then: not every device may answer
+  const uint32_t pause = identified && requests >= GROUP_INFO_REQUESTS ? GROUP_INFO_LATER_MS : INFO_REPEAT_MS;
+  return (!identified || !groups_known) && requested_at > 0 && now - requested_at > pause;
 }
 
 std::vector<int> replaced_by_group_command(int group_id, const std::vector<int> &members, const std::vector<int> &all) {

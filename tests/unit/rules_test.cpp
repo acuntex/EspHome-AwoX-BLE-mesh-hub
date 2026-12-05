@@ -49,9 +49,20 @@ static void test_when_to_ask_a_device_again() {
   CHECK(device_info_due(false, true, 200, 1000, 6001));  // product unknown: keep asking
   CHECK(device_info_due(true, false, 4, 1000, 6001));    // groups missing: a few times
   CHECK(!device_info_due(true, false, 5, 1000, 6001));
+  // Fault (2026-12-05): after the few tries the groups of a panel stayed unknown until a reboot, and a show on its
+  // group did not restore it
+  CHECK(!device_info_due(true, false, 5, 1000, 61000));
+  CHECK(device_info_due(true, false, 5, 1000, 61001));
+  CHECK(device_info_due(true, false, 255, 1000, 61001));
   CHECK(!device_info_due(true, true, 1, 1000, 6001));
   // The clock wraps
   CHECK(device_info_due(false, false, 1, 0xfffff000, 2000));
+}
+
+// Fault (measured 2026-12-05): a panel that was offline for a moment when a show started was not restored
+static void test_whose_state_a_show_keeps() {
+  CHECK(worth_capturing(true));    // it has told its state, online right now or not
+  CHECK(!worth_capturing(false));  // nothing to give back
 }
 
 static void test_which_commands_a_group_command_replaces() {
@@ -106,6 +117,7 @@ static void test_what_hits_a_disco() {
 }
 
 void run_rules_tests() {
+  test_whose_state_a_show_keeps();
   test_what_hits_a_disco();
   test_which_destinations_a_command_touches();
   test_the_time_packet();
