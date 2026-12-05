@@ -92,6 +92,7 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   bool hits_disco_(int dest) const;
   std::vector<int> members_of_(int dest) const;
   void command_(int dest, const Command &command);
+  void restore_(int mesh_id, const Command &command);
   // Gives up the open commands of what a command or scene for a group replaces
   void drop_group_members_(int dest);
 

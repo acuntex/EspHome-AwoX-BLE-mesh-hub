@@ -890,7 +890,40 @@ static void test_a_report_before_the_variant_leaves() {
   CHECK(d.next(2300) == Action::SEND_LOOK);
 }
 
+// Fault: after a disco the first report showed a rainbow color, which counted as someone else and dropped the restore
+static void test_a_restore_is_not_given_up_for_left_over_colors() {
+  DestinationIntent d = lit();
+  d.link_lost();
+  d.restore(brightness(80), 10000);
+  CHECK(d.next(10000) == Action::REQUEST_STATUS);
+  d.sent(Action::REQUEST_STATUS, 10000);
+  CHECK(!d.report(color(255, 128, 0), 10200));
+  CHECK(d.has_open_wishes() && d.next(10200) == Action::SEND_BRIGHTNESS);
+  d.sent(Action::SEND_BRIGHTNESS, 10200);
+  // A color still arriving right after the packet
+  CHECK(!d.report(color(0, 255, 0), 10600));
+  CHECK(d.has_open_wishes());
+  // Later the usual rules count again
+  CHECK(d.report(color(0, 0, 255), 11500));
+}
+
+static void test_the_restore_is_confirmed_as_usual() {
+  DestinationIntent d;
+  d.report(color(255, 0, 0), 100);
+  Command c = brightness(80);
+  c.has_look = true;
+  c.look.kind = Look::WHITE;
+  c.look.temperature = 30;
+  d.restore(c, 1000);
+  d.sent(Action::SEND_LOOK, 1000);
+  d.sent(Action::SEND_BRIGHTNESS, 1200);
+  d.report(white(true), 1400);
+  CHECK(!d.has_open_wishes());
+}
+
 void run_intent_tests() {
+  test_a_restore_is_not_given_up_for_left_over_colors();
+  test_the_restore_is_confirmed_as_usual();
   test_a_report_before_the_variant_leaves();
   test_a_color_loop_variant_is_confirmed_by_the_loop_flag();
   test_a_late_report_of_the_packet_before_is_no_verdict();
