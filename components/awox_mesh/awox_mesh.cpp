@@ -1032,6 +1032,11 @@ void AwoxMesh::start_show_(const std::vector<int> &members, const std::vector<in
   if (this->disco_settling_)
     this->publish_held_back_();
   for (int mesh_id : members) {
+    // Still captured from before a lost link
+    if (has_snapshot(this->disco_before_, mesh_id)) {
+      this->sender_.destination(mesh_id).drop();
+      continue;
+    }
     Device *device = this->get_device(mesh_id);
     if (device == nullptr || !device->online || !device->reported)
       continue;
@@ -1068,6 +1073,10 @@ void AwoxMesh::stop_show_for_command_() {
 void AwoxMesh::ledfx_start() {
   if (this->ledfx_armed_)
     return;
+  if (this->ledfx_.destinations().empty()) {
+    ESP_LOGW(TAG, "No layout, LedFx stays off");
+    return;
+  }
   this->disco_stop();
   this->ledfx_.reset();
   this->ledfx_armed_ = true;
@@ -1093,6 +1102,8 @@ void AwoxMesh::set_ledfx_layout(const std::string &layout) {
     this->restore_after_disco_(0, nullptr);
   }
   this->ledfx_.set_layout(destinations);
+  if (destinations.empty())
+    this->ledfx_armed_ = false;
 }
 
 void AwoxMesh::ledfx_packet(const uint8_t *data, size_t size) {
@@ -1106,9 +1117,10 @@ void AwoxMesh::run_ledfx_() {
   if (!wanted) {
     if (this->ledfx_show_) {
       this->end_show_();
-      // A stream that comes back sends its colors anew
-      this->ledfx_.reset();
-      this->restore_after_disco_(0, nullptr);
+      // A stream that comes back, or one without a link meanwhile, sends its colors anew
+      this->ledfx_.resend();
+      if (!keep_snapshot(this->ledfx_armed_, this->ledfx_.streaming(now)))
+        this->restore_after_disco_(0, nullptr);
     }
     return;
   }
@@ -1187,7 +1199,8 @@ void AwoxMesh::run_disco_() {
       this->disco_members_.clear();
   }
   if (!this->disco_.running()) {
-    if (!this->ledfx_show_ && !this->disco_before_.empty())
+    if (!this->ledfx_show_ && !this->disco_before_.empty() &&
+        !keep_snapshot(this->ledfx_armed_, this->ledfx_.streaming(now)))
       this->restore_after_disco_(0, nullptr);
     return;
   }

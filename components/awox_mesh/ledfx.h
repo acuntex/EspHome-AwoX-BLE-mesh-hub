@@ -6,7 +6,10 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
+
+#include "mesh_report.h"
 
 namespace esphome {
 namespace awox_mesh {
@@ -21,6 +24,11 @@ bool command_disarms(bool armed, int dest, const std::vector<int> &dest_members,
 bool layout_members(const std::vector<int> &layout, const std::function<std::vector<int>(int)> &members_of_group,
                     std::vector<int> &devices);
 
+// While an armed receiver gets frames, captured states are not restored: after a lost link it takes over again
+inline bool keep_snapshot(bool armed, bool streaming) { return armed && streaming; }
+// Whether the state of a device is captured already
+bool has_snapshot(const std::vector<std::pair<int, ReportValues>> &before, int mesh_id);
+
 class LedReceiver {
  public:
   // Pixel i goes to destination i
@@ -31,6 +39,8 @@ class LedReceiver {
   bool frame(const uint8_t *packet, size_t size, uint32_t now);
   // Forgets the colors received and sent
   void reset();
+  // Everything received is to be sent again
+  void resend();
   // True while frames arrive
   bool streaming(uint32_t now) const;
   // The next destination whose color changed, when it is time for a packet, and counts it as sent
