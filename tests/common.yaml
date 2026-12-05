@@ -24,7 +24,12 @@ esphome:
     - id: kitchen
       name: Kitchen
 
+time:
+  - platform: sntp
+    id: clock
+
 awox_mesh:
+  time_id: clock
   mesh_name: test
   mesh_password: test
   min_rssi: -85

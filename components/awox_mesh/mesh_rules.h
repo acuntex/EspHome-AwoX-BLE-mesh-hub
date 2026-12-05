@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace esphome {
@@ -43,6 +44,9 @@ uint32_t next_sequence(uint32_t sequence);
 // Whether a device with this manufacturer data (company 0x0160, without the company id) may be connected to:
 // remotes and sensors may not, they sleep
 bool may_be_entry(const uint8_t *data, size_t size);
+
+// Data of the packet that sets the clock of the devices, local time
+std::string time_data(int year, int month, int day, int hour, int minute, int second);
 
 }  // namespace awox_mesh
 }  // namespace esphome

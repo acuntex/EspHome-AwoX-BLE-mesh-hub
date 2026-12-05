@@ -82,5 +82,11 @@ bool may_be_entry(const uint8_t *data, size_t size) {
   return product != 0x20 && product != 0x28 && product != 0x6D && product != 0x58;
 }
 
+std::string time_data(int year, int month, int day, int hour, int minute, int second) {
+  return {static_cast<char>(year & 0xff), static_cast<char>((year >> 8) & 0xff), static_cast<char>(month),
+          static_cast<char>(day),         static_cast<char>(hour),              static_cast<char>(minute),
+          static_cast<char>(second)};
+}
+
 }  // namespace awox_mesh
 }  // namespace esphome

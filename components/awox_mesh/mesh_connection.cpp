@@ -80,6 +80,7 @@ void MeshConnection::set_address(uint64_t address) {
   if (address == 0) {
     this->mesh_paired_ = false;
     this->status_wanted_ = false;
+  this->time_wanted_ = false;
     this->disconnect_callback();
 
     this->release_linked_mesh_ids();
@@ -147,6 +148,15 @@ void MeshConnection::loop() {
 
   // Many devices can go offline at once, one request answers for all of them
   // It keeps the same pause as the packets of the sender
+  // The app sends the time to all devices right after pairing
+  if (this->time_wanted_ && this->ready_to_send()) {
+    std::string data;
+    if (this->mesh_->time_packet_data(data)) {
+      this->time_wanted_ = false;
+      this->send({BROADCAST_DESTINATION, COMMAND_SET_TIME, data});
+    }
+  }
+
   if (this->status_wanted_ && this->mesh_paired_ && this->connected()) {
     const uint32_t now = esphome::millis();
     if (now - this->status_requested_at_ >= STATUS_REQUEST_INTERVAL_MS &&
@@ -267,6 +277,7 @@ bool MeshConnection::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
             this->last_send_command = esphome::millis();
           }
 
+          this->time_wanted_ = true;
           // The mesh asks for the status when the first link comes up, a further one has to ask itself
           this->status_wanted_ = this->mesh_->has_other_paired_link(this);
 
