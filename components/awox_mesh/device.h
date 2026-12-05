@@ -32,6 +32,8 @@ class Device : public MeshDestination {
   float voltage = 0.0f;
 
   uint32_t last_online = 0;
+  // When it was last reported to have gone offline, 0 never
+  uint32_t offline_since = 0;
 
   uint32_t device_info_requested = 0;
   uint8_t info_requests = 0;

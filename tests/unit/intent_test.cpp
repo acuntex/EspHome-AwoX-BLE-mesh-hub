@@ -919,6 +919,41 @@ static void test_a_late_color_does_not_stop_a_restore() {
   d.sent(Action::SEND_BRIGHTNESS, 10200);
   CHECK(!d.report(color(0, 255, 63), 13400));
   CHECK(d.has_open_wishes());
+  // The truth is asked for before anything is sent again
+  CHECK(d.next(16000) == Action::REQUEST_STATUS);
+  d.sent(Action::REQUEST_STATUS, 16000);
+  d.report(white(true), 16200);
+  CHECK(d.next(16300) != Action::SEND_LOOK);
+}
+
+// A remote used shortly after a restore keeps priority
+static DestinationIntent restoring_white() {
+  DestinationIntent d = lit();
+  Command c = brightness(80);
+  c.has_look = true;
+  c.look.kind = Look::WHITE;
+  c.look.temperature = 30;
+  d.restore(c, 10000);
+  d.sent(Action::SEND_LOOK, 10000);
+  d.sent(Action::SEND_BRIGHTNESS, 10200);
+  return d;
+}
+
+static void test_a_remote_switching_off_stops_a_restore_at_once() {
+  DestinationIntent d = restoring_white();
+  ReportValues off = color(0, 255, 63);
+  off.state = false;
+  CHECK(d.report(off, 11700));
+  CHECK(!d.has_open_wishes());
+}
+
+static void test_a_remote_color_wins_after_one_look() {
+  DestinationIntent d = restoring_white();
+  CHECK(!d.report(color(255, 0, 0), 11700));
+  CHECK(d.next(13300) == Action::REQUEST_STATUS);  // nothing is sent over it
+  d.sent(Action::REQUEST_STATUS, 13300);
+  CHECK(d.report(color(255, 0, 0), 13500));
+  CHECK(!d.has_open_wishes());
 }
 
 static void test_the_restore_is_confirmed_as_usual() {
@@ -936,6 +971,8 @@ static void test_the_restore_is_confirmed_as_usual() {
 }
 
 void run_intent_tests() {
+  test_a_remote_switching_off_stops_a_restore_at_once();
+  test_a_remote_color_wins_after_one_look();
   test_a_late_color_does_not_stop_a_restore();
   test_a_restore_is_not_given_up_for_left_over_colors();
   test_the_restore_is_confirmed_as_usual();

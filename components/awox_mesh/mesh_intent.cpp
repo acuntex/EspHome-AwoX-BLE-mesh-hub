@@ -143,6 +143,7 @@ void DestinationIntent::command(const Command &command, uint32_t now) {
 void DestinationIntent::restore(const Command &command, uint32_t now) {
   this->command(command, now);
   this->restoring_ = true;
+  this->late_color_seen_ = false;
 }
 
 void DestinationIntent::forget_if_idle_() {
@@ -215,13 +216,21 @@ bool DestinationIntent::report(const ReportValues &report, uint32_t now) {
     bool wanted = true;
     for (int f = 0; f < FIELDS; f++)
       wanted = wanted && (!this->wishes_[f].open || this->wishes_[f].value == values[f]);
-    const uint32_t left_over = reported_look.kind == Look::COLOR ? LATE_COLOR_MS : LEFT_OVER_MS;
-    if (!wanted && (unsent || now - this->last_packet_ < left_over)) {
+    if (!wanted && (unsent || now - this->last_packet_ < LEFT_OVER_MS)) {
       for (int f = 0; f < FIELDS; f++)
         this->reported_[f] = values[f];
       this->reported_color_mode_ = report.color_mode;
       this->has_report_ = true;
       this->stale_ = false;
+      this->stale_asked_ = false;
+      return false;
+    }
+    // One color report later than that can be a late copy of a show color, or a remote. Ask before sending anything;
+    // what is reported then is judged as usual. A switched off lamp is never a late copy.
+    if (!wanted && !this->late_color_seen_ && report.state && reported_look.kind == Look::COLOR &&
+        now - this->last_packet_ < LATE_COLOR_MS) {
+      this->late_color_seen_ = true;
+      this->stale_ = true;
       this->stale_asked_ = false;
       return false;
     }

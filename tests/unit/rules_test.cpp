@@ -61,8 +61,10 @@ static void test_when_to_ask_a_device_again() {
 
 // Fault (measured 2026-12-05): a panel that was offline for a moment when a show started was not restored
 static void test_whose_state_a_show_keeps() {
-  CHECK(worth_capturing(true));    // it has told its state, online right now or not
-  CHECK(!worth_capturing(false));  // nothing to give back
+  CHECK(worth_capturing(true, true, 0));
+  CHECK(worth_capturing(true, false, 3000));    // dropped out for a moment
+  CHECK(!worth_capturing(true, false, 60001));  // long gone, for example switched off at the wall
+  CHECK(!worth_capturing(false, true, 0));      // nothing to give back
 }
 
 static void test_which_commands_a_group_command_replaces() {
