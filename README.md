@@ -60,7 +60,7 @@ api:
 
 From a lambda, `id(mesh).add_to_group(mesh_id, group)` and `remove_from_group(mesh_id, group)` change one group (1 to 254) of a device that is reachable; its other groups stay. Do not touch groups a remote control uses.
 
-`id(mesh).disco_start(group)` runs a rainbow on all members of a group with one packet per change: `set_disco_rate(5)` changes per second (1 to 20, the app sends at most 5; faster was only tried for seconds), `set_disco_auto_off(10)` minutes, 0 never. `disco_stop()` or any command to a member stops it; what the members showed is restored. Entities of the members are not updated while it runs.
+`id(mesh).disco_start(group)` runs a rainbow on all members of a group with one packet per change: `set_disco_rate(5)` changes per second (1 to 20, the app sends at most 5; faster was only tried for seconds), `set_disco_auto_off(10)` minutes, 0 never. `disco_stop()` or any command that reaches a member stops it, and what the reachable members showed is restored (after a lost connection, once it is back). A lamp that was off is switched off again; switched on by its remote it shows the last disco color. Members that were not reachable at the start are not restored, a color loop comes back as "all colors". Entities of the members are not updated while it runs, and a scene is not stored during it.
 
 Not taken from the app: its disco mode (the phone sends the colors from its microphone), "behaviour after power loss" (offered from firmware 2.6.0, our panels have 2.2.6), changing schedules and alarms, mesh name and addresses, resetting, firmware updates.
 

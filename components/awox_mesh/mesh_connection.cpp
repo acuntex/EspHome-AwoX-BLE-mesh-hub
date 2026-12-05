@@ -515,6 +515,8 @@ void MeshConnection::handle_packet(std::string &packet) {
         ESP_LOGD(TAG, "Group report, dev [%u] %d", mesh_id, report.groups[i]);
         this->mesh_->get_group(report.groups[i], device);
       }
+      // Also the groups it has left
+      this->mesh_->sync_groups();
       return;
 
     case ReportKind::COLOR_DURATION:

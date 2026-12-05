@@ -90,5 +90,16 @@ std::vector<int> touched_by_command(int dest, const std::vector<int> &groups) {
   return touched;
 }
 
+bool hits_any(int dest, const std::vector<int> &members, const std::vector<int> &devices) {
+  if (dest == GROUP_DESTINATION)
+    return !devices.empty();
+  const std::vector<int> reached = dest > GROUP_DESTINATION ? members : std::vector<int>{dest};
+  for (int id : reached) {
+    if (has(devices, id))
+      return true;
+  }
+  return false;
+}
+
 }  // namespace awox_mesh
 }  // namespace esphome
