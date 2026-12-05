@@ -145,12 +145,10 @@ void AwoxMeshLight::publish_mesh_state() {
   }
 
   if (this->has_color_()) {
-    uint32_t effect = EFFECT_NONE;
-    if (destination->sequence_mode) {
-      effect = EFFECT_COLOR_LOOP;
-    } else if (destination->candle_mode) {
-      effect = EFFECT_CANDLE;
-    }
+    // The mesh does not say which color loop runs: keep the one the entity has
+    const uint32_t current = this->state_->get_current_effect_index();
+    const uint8_t preset = current > EFFECT_CANDLE ? current - EFFECT_CANDLE : 0;
+    const uint32_t effect = effect_of(destination->sequence_mode, destination->candle_mode, preset);
     if (effect != this->state_->get_current_effect_index()) {
       call.set_effect(effect);
     }

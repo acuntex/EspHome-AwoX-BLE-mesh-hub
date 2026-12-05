@@ -10,6 +10,8 @@ static uint32_t encode_look(const LookValue &look) {
     return kind | look.temperature;
   if (look.kind == Look::COLOR)
     return kind | (look.red << 16) | (look.green << 8) | look.blue;
+  if (look.kind == Look::COLOR_LOOP)
+    return kind | look.preset;
   return kind;
 }
 
@@ -22,6 +24,8 @@ static LookValue decode_look(uint32_t value) {
     look.red = (value >> 16) & 0xff;
     look.green = (value >> 8) & 0xff;
     look.blue = value & 0xff;
+  } else if (look.kind == Look::COLOR_LOOP) {
+    look.preset = value & 0xff;
   }
   return look;
 }
@@ -117,6 +121,8 @@ void DestinationIntent::command(const Command &command, uint32_t now) {
     return;
   }
   if (command.has_look) {
+    if (command.look.kind == Look::COLOR_LOOP)
+      this->preset_ = command.look.preset;
     // White and color have separate brightness values, a wish for the one does not apply to the other
     if (!command.has_brightness && decode_look(encode_look(this->shown().look)).kind != command.look.kind)
       this->wishes_[BRIGHTNESS].open = false;
@@ -184,7 +190,10 @@ bool DestinationIntent::someone_else_(const uint32_t *values) const {
 bool DestinationIntent::report(const ReportValues &report, uint32_t now) {
   uint32_t values[FIELDS];
   values[POWER] = report.state ? 1 : 0;
-  values[LOOK] = encode_look(look_of(report));
+  LookValue reported_look = look_of(report);
+  // A report does not say which color loop runs: it is the one last asked for
+  reported_look.preset = reported_look.kind == Look::COLOR_LOOP ? this->preset_ : 0;
+  values[LOOK] = encode_look(reported_look);
   values[BRIGHTNESS] = report.color_mode ? report.color_brightness : report.white_brightness;
 
   // This report answers one packet. After long enough no other report is coming any more.

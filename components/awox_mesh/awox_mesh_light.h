@@ -59,8 +59,17 @@ class AwoxMeshLight : public light::LightOutput, public MeshEntity {
 
   AwoxMeshEffect color_loop_effect_{"Color loop"};
   AwoxMeshEffect candle_effect_{"Candle"};
-  // Since ESPHome 2026.11 LightState keeps a pointer to this table instead of copying it
-  light::LightEffect *effects_[2]{&this->color_loop_effect_, &this->candle_effect_};
+  AwoxMeshEffect red_loop_effect_{"Color loop red"};
+  AwoxMeshEffect yellow_loop_effect_{"Color loop yellow"};
+  AwoxMeshEffect green_loop_effect_{"Color loop green"};
+  AwoxMeshEffect cyan_loop_effect_{"Color loop cyan"};
+  AwoxMeshEffect blue_loop_effect_{"Color loop blue"};
+  AwoxMeshEffect magenta_loop_effect_{"Color loop magenta"};
+  // Since ESPHome 2026.11 LightState keeps a pointer to this table instead of copying it. The order gives the effect
+  // numbers, see light_command.h.
+  light::LightEffect *effects_[2 + COLOR_LOOP_VARIANTS]{
+      &this->color_loop_effect_, &this->candle_effect_,    &this->red_loop_effect_,  &this->yellow_loop_effect_,
+      &this->green_loop_effect_, &this->cyan_loop_effect_, &this->blue_loop_effect_, &this->magenta_loop_effect_};
 };
 
 }  // namespace awox_mesh

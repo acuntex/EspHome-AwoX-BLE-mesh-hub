@@ -51,8 +51,9 @@ static bool same_color(const LightTarget &target, int red, int green, int blue) 
 // The look the entity's values stand for, none for a light that only dims
 static bool look_of(const EntityValues &values, LookValue &look) {
   look = LookValue{};
-  if (values.effect == EFFECT_COLOR_LOOP || values.effect == EFFECT_CANDLE) {
+  if (values.effect != EFFECT_NONE) {
     look.kind = values.effect == EFFECT_CANDLE ? Look::CANDLE : Look::COLOR_LOOP;
+    look.preset = values.effect > EFFECT_CANDLE ? values.effect - EFFECT_CANDLE : 0;
   } else if (values.mode == EntityColorMode::RGB) {
     look.kind = Look::COLOR;
     look.red = values.red;
@@ -71,7 +72,14 @@ static bool same_look(const EntityValues &a, const EntityValues &b) {
   const bool has_first = look_of(a, first);
   const bool has_second = look_of(b, second);
   return has_first == has_second && first.kind == second.kind && first.temperature == second.temperature &&
-         first.red == second.red && first.green == second.green && first.blue == second.blue;
+         first.red == second.red && first.green == second.green && first.blue == second.blue &&
+         first.preset == second.preset;
+}
+
+uint32_t effect_of(bool color_loop, bool candle, uint8_t preset) {
+  if (color_loop)
+    return preset >= 1 && preset <= COLOR_LOOP_VARIANTS ? EFFECT_CANDLE + preset : EFFECT_COLOR_LOOP;
+  return candle ? EFFECT_CANDLE : EFFECT_NONE;
 }
 
 Command light_command(const EntityValues &now, const EntityValues &before, const LightTarget &target) {
