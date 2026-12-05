@@ -56,6 +56,10 @@ class DestinationIntent {
   // A command from Home Assistant. The newest one wins.
   void command(const Command &command, uint32_t now);
 
+  // Like command(), for putting a destination back after the hub itself sent it colors it does not track: until the
+  // packets have left and their reports had time, other values are not taken for someone else's doing
+  void restore(const Command &command, uint32_t now);
+
   // A report of the destination marked online. Offline reports must not be passed in.
   // True when it shows that someone else acted and open wishes were dropped for that.
   bool report(const ReportValues &values, uint32_t now);
@@ -151,6 +155,9 @@ class DestinationIntent {
   static constexpr uint32_t LATE_REPORT_MS = 600;
   uint8_t unreported_ = 0;
   uint32_t last_packet_ = 0;
+  // See restore()
+  static constexpr uint32_t LEFT_OVER_MS = 1000;
+  bool restoring_ = false;
 };
 
 }  // namespace awox_mesh

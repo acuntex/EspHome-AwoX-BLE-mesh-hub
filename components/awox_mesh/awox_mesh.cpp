@@ -893,6 +893,14 @@ void AwoxMesh::on_online_report(Device *device, const ReportValues &values) {
 }
 
 void AwoxMesh::command(int dest, const Command &command) {
+  // Without a link a restore waits: a command meanwhile changes what is to be restored
+  if (!this->disco_.running() && !this->disco_before_.empty() && !this->has_other_paired_link(nullptr)) {
+    const std::vector<int> members = this->members_of_(dest);
+    for (auto &member : this->disco_before_) {
+      if (hits_any(dest, members, {member.first}))
+        member.second = apply_command(member.second, command);
+    }
+  }
   if (!this->hits_disco_(dest)) {
     this->command_(dest, command);
     return;
@@ -1041,8 +1049,18 @@ void AwoxMesh::restore_after_disco_(int dest, const Command *command) {
     Command restore = restoring_command(member.second);
     if (command != nullptr && hits_any(dest, members, {member.first}))
       restore = on_top_of(restore, *command);
-    this->command_(member.first, restore);
+    this->restore_(member.first, restore);
   }
+}
+
+void AwoxMesh::restore_(int mesh_id, const Command &command) {
+  Device *device = this->get_device(mesh_id);
+  if (device == nullptr)
+    return;
+  this->sender_.command_given(mesh_id);
+  this->sender_.destination(mesh_id).restore(command, esphome::millis());
+  device->commanded = true;
+  this->refresh(device);
 }
 
 void AwoxMesh::run_disco_() {
@@ -1050,6 +1068,14 @@ void AwoxMesh::run_disco_() {
   // Long enough for the reports of the last colors
   if (this->disco_settling_ && now - this->disco_ended_ >= 1000) {
     this->disco_settling_ = false;
+    // What was held back meanwhile
+    for (int mesh_id : this->disco_members_) {
+      Device *device = this->get_device(mesh_id);
+      if (device != nullptr && (device->reported || device->commanded)) {
+        this->publish_state(device);
+        this->on_availability_changed(device);
+      }
+    }
     if (this->disco_before_.empty())
       this->disco_members_.clear();
   }

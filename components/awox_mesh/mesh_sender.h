@@ -29,9 +29,9 @@ enum class Request : uint8_t {
   DEVICE_INFO,
   GROUPS,
   POWER_MEASUREMENT,
-  // Saves what a device shows as a scene, or brings it back
   // The argument is the group, bit 8 set to add
   SET_GROUP,
+  // Saves what a device shows as a scene, or brings it back
   STORE_SCENE,
   LOAD_SCENE,
   // Settings of the color loop, sent before the effect starts
