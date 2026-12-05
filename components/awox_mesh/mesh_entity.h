@@ -3,6 +3,13 @@
 #ifdef USE_ESP32
 
 #include "esphome/core/defines.h"
+#include "mesh_info.h"
+#ifdef USE_TEXT_SENSOR
+#include "esphome/components/text_sensor/text_sensor.h"
+#endif
+#ifdef USE_SENSOR
+#include "esphome/components/sensor/sensor.h"
+#endif
 #ifdef USE_BINARY_SENSOR
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #endif
@@ -30,6 +37,42 @@ class MeshEntity {
   virtual bool has_power_measurement() const { return false; }
   virtual void publish_power_measurement(float power, float voltage) {}
 
+#ifdef USE_TEXT_SENSOR
+  void set_info_sensor(size_t info, text_sensor::TextSensor *sensor) { this->info_sensors_[info] = sensor; }
+#endif
+  // Whether this entity shows that piece of information
+  bool wants_info(Info info) const {
+#ifdef USE_TEXT_SENSOR
+    return this->info_sensors_[static_cast<size_t>(info)] != nullptr;
+#else
+    return false;
+#endif
+  }
+  void publish_info(Info info, const std::string &value) {
+#ifdef USE_TEXT_SENSOR
+    auto *sensor = this->info_sensors_[static_cast<size_t>(info)];
+    if (sensor != nullptr && (!sensor->has_state() || sensor->state != value))
+      sensor->publish_state(value);
+#endif
+  }
+
+#ifdef USE_SENSOR
+  void set_signal_sensor(sensor::Sensor *sensor) { this->signal_sensor_ = sensor; }
+#endif
+  bool wants_signal() const {
+#ifdef USE_SENSOR
+    return this->signal_sensor_ != nullptr;
+#else
+    return false;
+#endif
+  }
+  void publish_signal(int rssi) {
+#ifdef USE_SENSOR
+    if (this->signal_sensor_ != nullptr)
+      this->signal_sensor_->publish_state(rssi);
+#endif
+  }
+
 #ifdef USE_BINARY_SENSOR
   void set_online_sensor(binary_sensor::BinarySensor *sensor) { this->online_sensor_ = sensor; }
 #endif
@@ -44,6 +87,12 @@ class MeshEntity {
   AwoxMesh *const mesh_;
   const int dest_;
   MeshDestination *destination_{nullptr};
+#ifdef USE_TEXT_SENSOR
+  text_sensor::TextSensor *info_sensors_[INFO_COUNT]{};
+#endif
+#ifdef USE_SENSOR
+  sensor::Sensor *signal_sensor_{nullptr};
+#endif
 #ifdef USE_BINARY_SENSOR
   binary_sensor::BinarySensor *online_sensor_{nullptr};
 #endif

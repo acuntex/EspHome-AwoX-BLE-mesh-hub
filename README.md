@@ -6,13 +6,59 @@ This is a fork of [fsaris/EspHome-AwoX-BLE-mesh-hub](https://github.com/fsaris/E
 
 - **Commands** work differently, see [Command confirmation](#command-confirmation): shown at once, followed for a few seconds (`command_window`, `retry_delay`), newest wins, and a change made by remote control or app has priority.
 - **State** is not taken from reports marked offline, and offline members do not decide a group state.
-- **Like the AwoX app**: commands are written with response, 200 ms apart, with a 3 byte packet counter; reports are enabled after pairing; devices that advertise as a remote or sensor are not connected to; `pairing_timeout` defaults to 5 s. With `time_id` the devices get the time after connecting, as the app sends it.
+- **Protocol** as the AwoX app speaks it, see [Protocol: what differs from the original](#protocol-what-differs-from-the-original), and [diagnostic sensors](#diagnostics) for what the devices tell about themselves.
 - **Connections**: recovery after a failed connection attempt, back off from devices that can not be paired, and fixes in the handling of connection slots, also with several connections.
 - **Configuration** that silently did nothing is rejected or normalised.
 - **Development**: unit tests that run without hardware (`tests/unit/run.sh`), report decoding in a testable file, ESPHome 2026.11 or newer, CI pinned to one release.
 - **Credentials tool**: more careful with passwords. The hosted page linked below is the original one; the changed one is in [`awoxh-mesh-credentials-tool`](awoxh-mesh-credentials-tool).
 
 Several fixes were found by reading the code and have not been seen failing on a device. Parts went into the original project as pull requests, among them the `online` sensor and the pairing timeout. The command path was rewritten, so this fork has moved away from the original there. The options `command_retries`, `command_retry_delay` and `command_max_age` of the original are rejected; groups are not confirmed.
+
+### Protocol: what differs from the original
+
+"App" is the old AwoX Smart CONTROL app, read statically (version 7.1.9); it can be wrong itself. "Measured" was seen on EGLO panels with firmware 2.2.6.
+
+| What | Original | Here | Why |
+|---|---|---|---|
+| Write of pairing, report switch and commands | without response | **with response** | As the app. A node that refuses a write is now visible in the log. No fewer losses were measured. |
+| Switching reports on | `01 00` to the status characteristic, before pairing finished | **one byte `01`, after pairing** | As the app. Measured with the changes of this table: panels now report after every command, also one that changes nothing, within about 0.2 s. Which change causes it was not isolated. |
+| Pause between packets | 180 ms | **200 ms** | As the app. |
+| Packet counter | 2 bytes | **3 bytes** | As the app. |
+| Time | not sent | **sent after pairing** (`E4`, local time) with [`time_id`](#time_id-id---optional) | As the app. Measured: the panels' clocks show it. |
+| Way into the mesh | any device with the address prefix | **not through remotes and sensors** (by the product id they advertise) | As the app; they sleep. Layout measured on panels only. |
+| Group report | 10 slots read | **8 slots** | A device has 8; reading more can invent groups. |
+| Color loop durations | 1 byte | **4 bytes** | As the app; longer durations were cut off. The hub does not set them yet. |
+| `pairing_timeout` default | 10 s | **5 s** | As the app. |
+| Commands | queued per connection and sent once (queued commands expire) | **followed**: shown at once, sent again while nothing confirms them, newest wins, a remote or the app has priority | Here we go beyond the app, which sends once and assumes success: the mesh does not acknowledge commands. |
+| After connecting | status asked once | status asked, commands that waited are only sent if the state still differs | A remote may have been used meanwhile. |
+
+Not taken from the app: schedules, alarms, scenes, setting the group membership, "behaviour after power loss", firmware updates.
+
+### Diagnostics
+
+Per entry in `devices`, `diagnostics: true` adds all of these as diagnostic entities. Single ones can be added (and named) with their key. They stay unknown until the device told.
+
+| Key | Content | Source and limits |
+|---|---|---|
+| `firmware_version` | for example `2.2.6` | From the advertisement, which needs `esp32_ble_tracker: scan_parameters: active: true`; or from the device information of the connected node. The reading of the advertisement bytes is inferred from the values. |
+| `hardware_version`, `model`, `manufacturer` | `4.0`, `EPanel_450`, `AwoX` | Bluetooth device information, **only for the node the hub is connected to**. Others stay unknown until the hub connects to them once. |
+| `product_id`, `mac_address` | `0x25`, `A4:C1:...` | Mesh query. |
+| `mesh_groups` | `10, 12` or `none` | Mesh query. Often the rooms of the app. |
+| `color_duration`, `fade_duration` | color loop settings, as stored (unit not verified, milliseconds assumed) | Mesh query, asked again every hour. |
+| `device_clock` | `2026-12-05 09:32:04` | The device's own clock as it was when asked, once an hour. It does not tick in Home Assistant. |
+| `schedules` | raw bytes | Not decoded. |
+| `signal_strength` | dBm | How strong the hub receives the advertisement, at most once a minute. The connected node does not advertise. |
+
+Already there before: `online`, and `power` and `voltage` of plugs. Our panels did not answer the queries for motion sensor, luminosity and power loss behaviour.
+
+```yaml
+devices:
+  - mesh_id: 4683
+    name: Panel
+    type: RGB
+    online: {}
+    diagnostics: true
+```
 
 ```yaml
 external_components:

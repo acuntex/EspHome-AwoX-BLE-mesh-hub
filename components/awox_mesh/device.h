@@ -6,6 +6,7 @@
 #include <vector>
 #include "helpers.h"
 #include "mesh_destination.h"
+#include "mesh_info.h"
 #include <esp_bt_defs.h>
 #include "esphome/components/esp32_ble/ble.h"
 
@@ -36,6 +37,12 @@ class Device : public MeshDestination {
   uint8_t info_requests = 0;
   // Set by the group report, which can get lost like any other
   bool groups_known = false;
+
+  // What the device told about itself, empty until then
+  std::string info[INFO_COUNT];
+  // Times the diagnostics were asked for since the last hour started
+  uint8_t diagnostics_requests = 0;
+  uint32_t signal_published = 0;
 
   int dest() override { return this->mesh_id; };
 

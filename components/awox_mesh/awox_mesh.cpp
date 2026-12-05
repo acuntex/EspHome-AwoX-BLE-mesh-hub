@@ -99,6 +99,7 @@ bool AwoxMesh::parse_device(const esp32_ble_tracker::ESPBTDevice &device) {
   }
 
   add_to_found_devices(device);
+  this->on_advertisement(device);
 
   ESP_LOGV(TAG, "Found Awox device %s - %s. RSSI: %d dB (total devices: %d)", device.get_name().c_str(), addr_str,
            (int) device.get_rssi(), this->found_devices_.size());
@@ -117,6 +118,8 @@ void AwoxMesh::setup() {
     this->publish_connected();
     this->publish_next_unconfigured();
   });
+
+  this->set_interval("diagnostics", 10000, [this]() { this->collect_diagnostics(); });
 
   this->set_interval("plug_power_measurement", 5000, [this]() {
     for (Device *device : this->mesh_devices_) {
@@ -689,6 +692,8 @@ void AwoxMesh::on_device_identified(Device *device) {
   }
 
   device->identified = true;
+  this->set_info(device, Info::PRODUCT, format_product(device->product_id));
+  this->set_info(device, Info::MAC, device->address_str());
 
   if (device->entity == nullptr)
     this->log_unconfigured_device(device);
@@ -749,6 +754,72 @@ bool AwoxMesh::time_packet_data(std::string &data) {
 #else
   return false;
 #endif
+}
+
+void AwoxMesh::set_info(Device *device, Info info, const std::string &value) {
+  if (value.empty())
+    return;
+  device->info[static_cast<size_t>(info)] = value;
+  if (device->entity != nullptr)
+    device->entity->publish_info(info, value);
+}
+
+void AwoxMesh::collect_diagnostics() {
+  // The standard device information only comes from the node a link is connected to
+  for (auto *connection : this->connections_) {
+    if (!connection->is_paired_link())
+      continue;
+    Device *device = this->get_device(connection->get_address());
+    if (device == nullptr)
+      continue;
+    for (size_t i = 0; i < INFO_COUNT; i++)
+      this->set_info(device, static_cast<Info>(i), connection->node_info[i]);
+  }
+
+  // Once an hour everything is asked again: the clock moves on, and a lost answer gets another chance
+  const bool new_hour = esphome::millis() - this->diagnostics_hour_ >= 3600000;
+  if (new_hour)
+    this->diagnostics_hour_ = esphome::millis();
+
+  static const std::pair<Info, Request> QUERIES[] = {{Info::COLOR_DURATION, Request::COLOR_DURATION_QUERY},
+                                                     {Info::FADE_DURATION, Request::FADE_DURATION_QUERY},
+                                                     {Info::CLOCK, Request::CLOCK_QUERY},
+                                                     {Info::SCHEDULES, Request::SCHEDULE_QUERY}};
+  for (Device *device : this->mesh_devices_) {
+    if (new_hour) {
+      device->diagnostics_requests = 0;
+      device->info[static_cast<size_t>(Info::CLOCK)].clear();
+    }
+    if (!device->online || device->entity == nullptr || device->diagnostics_requests >= 3)
+      continue;
+    bool asked = false;
+    for (const auto &query : QUERIES) {
+      if (device->entity->wants_info(query.first) && device->info[static_cast<size_t>(query.first)].empty()) {
+        this->sender_.request(device->mesh_id, query.second);
+        asked = true;
+      }
+    }
+    if (asked)
+      device->diagnostics_requests++;
+  }
+}
+
+// Firmware version (active scan only) and signal strength as the hub receives it
+void AwoxMesh::on_advertisement(const esp32_ble_tracker::ESPBTDevice &advert) {
+  Device *device = this->get_device(advert.address_uint64());
+  if (device == nullptr || device->entity == nullptr)
+    return;
+  if (device->entity->wants_signal() &&
+      (device->signal_published == 0 || esphome::millis() - device->signal_published >= 60000)) {
+    device->signal_published = esphome::millis();
+    device->entity->publish_signal(advert.get_rssi());
+  }
+  const auto company = esp32_ble_tracker::ESPBTUUID::from_uint16(0x0160);
+  for (const auto &manufacturer_data : advert.get_manufacturer_datas()) {
+    if (manufacturer_data.uuid == company)
+      this->set_info(device, Info::FIRMWARE,
+                     advertised_firmware(manufacturer_data.data.data(), manufacturer_data.data.size()));
+  }
 }
 
 void AwoxMesh::apply_shown(Device *device) {

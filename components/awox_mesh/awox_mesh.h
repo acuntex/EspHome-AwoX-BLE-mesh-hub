@@ -81,6 +81,11 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
 
   std::vector<LinkView> link_views_();
 
+  // Asks for what diagnostic sensors show and was not told yet
+  void collect_diagnostics();
+
+  void on_advertisement(const esp32_ble_tracker::ESPBTDevice &device);
+
   // Brings the shown values of a device up to date and publishes a change
   void refresh(Device *device);
 
@@ -164,6 +169,8 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
 #endif
   // The data of the time packet, false while there is no clock or it is not set yet
   bool time_packet_data(std::string &data);
+  // Something a device told about itself, shown when its entry has the sensor
+  void set_info(Device *device, Info info, const std::string &value);
   void set_command_window(uint32_t window) { this->sender_.set_window(window); }
   void set_retry_delay(uint32_t delay) { this->sender_.set_retry_delay(delay); }
 
@@ -201,6 +208,7 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   const char *version_{"unknown"};
   std::vector<MeshConnection *> connections_{};
   MeshSender sender_{};
+  uint32_t diagnostics_hour_{0};
 #ifdef USE_TIME
   time::RealTimeClock *clock_{nullptr};
 #endif

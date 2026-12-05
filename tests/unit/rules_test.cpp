@@ -74,12 +74,12 @@ static void test_remotes_and_sensors_are_no_way_into_the_mesh() {
   for (uint8_t product : {0x20, 0x28, 0x6D, 0x58}) {
     const uint8_t passive[] = {product, 0x10, 0x11, 0x22, 0x33, 0x44};
     CHECK(!may_be_entry(passive, sizeof(passive)));
-    // The longer form the app reads: six address bytes, product in two bytes, more
-    const uint8_t full[] = {1, 2, 3, 4, 5, 6, product, 0x00, 2, 2, 6, 1};
+    // The long form of an active scan (measured on a panel) starts the same way, firmware and mesh id follow
+    const uint8_t full[] = {product, 0x10, 1, 2, 3, 4, 2, 2, 6, 0x4B, 0x12, 0x0B};
     CHECK(!may_be_entry(full, sizeof(full)));
   }
-  // An address byte that looks like a remote's product must not count
-  const uint8_t full_panel[] = {0x28, 0x20, 3, 4, 5, 6, 0x30, 0x00, 2, 2, 6, 1};
+  // Bytes further on that look like a remote's product must not count
+  const uint8_t full_panel[] = {0x25, 0x10, 3, 4, 5, 6, 0x28, 0x00, 0x20, 0x6D, 0x12, 0x0B};
   CHECK(may_be_entry(full_panel, sizeof(full_panel)));
   // Anything not understood is allowed, as before
   const uint8_t odd[] = {0x28, 0x00, 1};

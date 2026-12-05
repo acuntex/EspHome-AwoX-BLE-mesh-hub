@@ -32,6 +32,11 @@ enum class Request : uint8_t {
   // Settings of the color loop, sent before the effect starts
   FADE_DURATION,
   COLOR_DURATION,
+  // Diagnostics
+  COLOR_DURATION_QUERY,
+  FADE_DURATION_QUERY,
+  SCHEDULE_QUERY,
+  CLOCK_QUERY,
 };
 
 class MeshSender {
