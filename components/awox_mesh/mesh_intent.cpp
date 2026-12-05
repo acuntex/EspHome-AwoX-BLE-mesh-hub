@@ -101,6 +101,7 @@ void DestinationIntent::set_(Field field, uint32_t value, uint32_t now) {
 void DestinationIntent::command(const Command &command, uint32_t now) {
   this->final_query_ = false;
   this->lapsed_ = false;
+  this->restoring_ = false;
   // A question that went unanswered long ago is asked again, and the window waits until it left
   if (this->stale_asked_ && now - this->stale_asked_at_ >= this->settings_.retry_delay_ms)
     this->stale_asked_ = false;
@@ -137,6 +138,11 @@ void DestinationIntent::command(const Command &command, uint32_t now) {
   }
   if (command.has_power)
     this->set_(POWER, 1, now);
+}
+
+void DestinationIntent::restore(const Command &command, uint32_t now) {
+  this->command(command, now);
+  this->restoring_ = true;
 }
 
 void DestinationIntent::forget_if_idle_() {
@@ -199,6 +205,26 @@ bool DestinationIntent::report(const ReportValues &report, uint32_t now) {
     this->unreported_ = 0;
   } else if (this->unreported_ > 0) {
     this->unreported_--;
+  }
+
+  // While restoring, a value that is not the wanted one may still be one of the colors the destination was sent
+  if (this->restoring_) {
+    bool unsent = false;
+    for (const Wish &wish : this->wishes_)
+      unsent = unsent || (wish.open && !wish.sent);
+    bool wanted = true;
+    for (int f = 0; f < FIELDS; f++)
+      wanted = wanted && (!this->wishes_[f].open || this->wishes_[f].value == values[f]);
+    if (!wanted && (unsent || now - this->last_packet_ < LEFT_OVER_MS)) {
+      for (int f = 0; f < FIELDS; f++)
+        this->reported_[f] = values[f];
+      this->reported_color_mode_ = report.color_mode;
+      this->has_report_ = true;
+      this->stale_ = false;
+      this->stale_asked_ = false;
+      return false;
+    }
+    this->restoring_ = unsent;
   }
 
   this->final_query_ = false;
