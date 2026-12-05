@@ -277,8 +277,13 @@ static void test_queries_for_diagnostics() {
   CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_DEVICE_INFO_QUERY, bytes({0x10, 0x01})));
   s.request(7, Request::FADE_DURATION_QUERY);
   CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_DEVICE_INFO_QUERY, bytes({0x10, 0x02})));
-  s.request(7, Request::SCHEDULE_QUERY);
-  CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_DEVICE_INFO_QUERY, bytes({0x10, 0x07})));
+  // One per slot, as the app asks: timer, nightlight, dawn, program, presence
+  for (uint32_t slot : {0, 1, 2, 3, 4, 1})
+    s.request(7, Request::SCHEDULE_QUERY, slot);
+  for (auto data : {bytes({0x10, 0x07, 0}), bytes({0x10, 0x07, 8}), bytes({0x10, 0x07, 1}), bytes({0x10, 0x07, 15}),
+                    bytes({0x10, 0x08, 0})})
+    CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_DEVICE_INFO_QUERY, data));
+  CHECK(!s.take(1000, any, p));
   s.request(7, Request::CLOCK_QUERY);
   CHECK(s.take(1000, any, p) && is(p, 7, COMMAND_GET_TIME, bytes({0x10})));
 }

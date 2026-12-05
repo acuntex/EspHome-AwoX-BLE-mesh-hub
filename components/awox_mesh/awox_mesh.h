@@ -169,6 +169,11 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
 #endif
   // The data of the time packet, false while there is no clock or it is not set yet
   bool time_packet_data(std::string &data);
+  // Sets a duration of a device's color loop and asks for it again
+  void set_duration(int dest, bool fade, uint32_t milliseconds);
+  // A duration as the device told it
+  void on_duration(Device *device, bool fade, uint32_t milliseconds);
+  void on_schedule(Device *device, const uint8_t *data, size_t size);
   // Something a device told about itself, shown when its entry has the sensor
   void set_info(Device *device, Info info, const std::string &value);
   void set_command_window(uint32_t window) { this->sender_.set_window(window); }

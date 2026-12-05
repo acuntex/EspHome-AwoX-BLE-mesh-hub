@@ -64,6 +64,9 @@ awox_mesh:
       online: {}
       firmware_version:
         name: Bulb firmware
+      set_color_duration: {}
+      set_fade_duration:
+        name: Fade
       signal_strength: {}
       icon: mdi:wall-sconce-flat
     - mesh_id: 4

@@ -40,6 +40,7 @@ class Device : public MeshDestination {
 
   // What the device told about itself, empty until then
   std::string info[INFO_COUNT];
+  std::string schedule_slots[SCHEDULE_SLOTS];
   // Times the diagnostics were asked for since the last hour started
   uint8_t diagnostics_requests = 0;
   uint32_t signal_published = 0;

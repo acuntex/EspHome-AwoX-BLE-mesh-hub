@@ -8,6 +8,7 @@ from esphome.components import (
     esp32_ble_client,
     esp32_ble_tracker,
     light,
+    number,
     sensor,
     switch,
     text_sensor,
@@ -36,6 +37,7 @@ from esphome.const import (
     DEVICE_CLASS_CONNECTIVITY,
     DEVICE_CLASS_POWER,
     DEVICE_CLASS_VOLTAGE,
+    ENTITY_CATEGORY_CONFIG,
     ENTITY_CATEGORY_DIAGNOSTIC,
     ICON_COUNTER,
     STATE_CLASS_MEASUREMENT,
@@ -63,6 +65,7 @@ Awox = awox_ns.class_("AwoxMesh", esp32_ble_tracker.ESPBTDeviceListener, cg.Comp
 MeshConnection = awox_ns.class_("MeshConnection", esp32_ble_client.BLEClientBase)
 AwoxMeshLight = awox_ns.class_("AwoxMeshLight", light.LightOutput)
 AwoxMeshSwitch = awox_ns.class_("AwoxMeshSwitch", switch.Switch)
+AwoxMeshDurationNumber = awox_ns.class_("AwoxMeshDurationNumber", number.Number)
 
 CONNECTION_SCHEMA = esp32_ble_tracker.ESP_BLE_DEVICE_SCHEMA.extend(
     {
@@ -96,6 +99,13 @@ MAX_CONNECTIONS = 3
 GROUP_DEST_OFFSET = 0x8000
 
 
+# Settings of the color loop, in milliseconds, with their default name
+DURATION_NUMBERS = {
+    "set_color_duration": "Set color loop color duration",
+    "set_fade_duration": "Set color loop fade duration",
+}
+
+
 def AUTO_LOAD(config: ConfigType | None) -> list[str]:
     loads = [
         "esp32_ble_client",
@@ -109,6 +119,11 @@ def AUTO_LOAD(config: ConfigType | None) -> list[str]:
     devices = (config or {}).get(CONF_DEVICES) or []
     if not config or any(isinstance(d, dict) and CONF_ONLINE in d for d in devices):
         loads.append("binary_sensor")
+    # number only for the color loop durations
+    if not config or any(
+        isinstance(d, dict) and any(key in d for key in DURATION_NUMBERS) for d in devices
+    ):
+        loads.append("number")
     return loads
 
 
@@ -223,9 +238,18 @@ _DEVICE_SENSORS = {
     CONF_ONLINE: "Online",
     CONF_SIGNAL_STRENGTH: "Signal strength",
     **DIAGNOSTICS,
+    **DURATION_NUMBERS,
 }
 
 _DIAGNOSTIC_OPTIONS = {
+    **{
+        cv.Optional(key): number.number_schema(
+            AwoxMeshDurationNumber,
+            entity_category=ENTITY_CATEGORY_CONFIG,
+            unit_of_measurement="ms",
+        )
+        for key in DURATION_NUMBERS
+    },
     # All of the following at once
     cv.Optional(CONF_DIAGNOSTICS): cv.boolean,
     cv.Optional(CONF_SIGNAL_STRENGTH): sensor.sensor_schema(
@@ -465,6 +489,12 @@ async def _register_entity(var: cg.MockObj, dest: int, entry: ConfigType) -> Non
             # The effects of the mesh are added from C++; since ESPHome 2026.12 only code generation that knows of
             # effects compiles them in
             cg.add_define("USE_LIGHT_EFFECTS")
+    for fade, key in enumerate(DURATION_NUMBERS):
+        if (number_config := entry.get(key)) is not None:
+            duration = await number.new_number(
+                number_config, var, dest, bool(fade), min_value=0, max_value=60000, step=100
+            )
+            cg.add(entity.set_duration_number(bool(fade), duration))
     if (signal_config := entry.get(CONF_SIGNAL_STRENGTH)) is not None:
         cg.add(entity.set_signal_sensor(await sensor.new_sensor(signal_config)))
     for index, key in enumerate(DIAGNOSTICS):
