@@ -1068,8 +1068,9 @@ void AwoxMesh::run_disco_() {
   // Long enough for the reports of the last colors
   if (this->disco_settling_ && now - this->disco_ended_ >= 1000) {
     this->disco_settling_ = false;
-    // What was held back meanwhile
-    for (int mesh_id : this->disco_members_) {
+    // What was held back meanwhile. A copy: publishing runs automations, which may start a disco again.
+    const std::vector<int> members = this->disco_members_;
+    for (int mesh_id : members) {
       Device *device = this->get_device(mesh_id);
       if (device != nullptr && (device->reported || device->commanded)) {
         this->publish_state(device);
