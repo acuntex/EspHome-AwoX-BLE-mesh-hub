@@ -26,10 +26,10 @@ esphome:
 
 time:
   - platform: sntp
-    id: clock
+    id: hub_time
 
 awox_mesh:
-  time_id: clock
+  time_id: hub_time
   mesh_name: test
   mesh_password: test
   min_rssi: -85
