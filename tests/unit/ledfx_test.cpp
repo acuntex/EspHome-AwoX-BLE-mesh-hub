@@ -4,6 +4,9 @@
 #include "ledfx.h"
 
 using esphome::awox_mesh::command_disarms;
+using esphome::awox_mesh::has_snapshot;
+using esphome::awox_mesh::keep_snapshot;
+using esphome::awox_mesh::ReportValues;
 using esphome::awox_mesh::layout_members;
 using esphome::awox_mesh::LedReceiver;
 using esphome::awox_mesh::parse_layout;
@@ -155,7 +158,31 @@ static void test_a_frame_without_a_pixel_of_the_layout_is_no_stream() {
   CHECK(!r.streaming(1000));
 }
 
+// A link lost during a stream: what was captured must survive until the stream ends
+static void test_the_snapshot_survives_while_the_stream_lives() {
+  CHECK(keep_snapshot(true, true));
+  CHECK(!keep_snapshot(true, false));
+  CHECK(!keep_snapshot(false, true));
+  const std::vector<std::pair<int, ReportValues>> before{{10, ReportValues{}}};
+  CHECK(has_snapshot(before, 10));  // not captured again: it may show stream colors or be offline
+  CHECK(!has_snapshot(before, 11));
+}
+
+// Colors that could not be sent are due again
+static void test_colors_are_sent_again_after_an_outage() {
+  LedReceiver r;
+  r.set_layout({10});
+  feed(r, ddp({1, 2, 3}), 1000);
+  CHECK(take(r, 1000).any);
+  CHECK(!take(r, 2000).any);
+  r.resend();
+  CHECK(r.streaming(2000));
+  CHECK(take(r, 2000).any);
+}
+
 void run_ledfx_tests() {
+  test_the_snapshot_survives_while_the_stream_lives();
+  test_colors_are_sent_again_after_an_outage();
   test_a_command_to_the_layout_disarms();
   test_every_group_of_the_layout_must_be_known();
   test_a_frame_without_a_pixel_of_the_layout_is_no_stream();

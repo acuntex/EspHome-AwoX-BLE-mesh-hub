@@ -63,6 +63,16 @@ bool layout_members(const std::vector<int> &layout, const std::function<std::vec
   return complete;
 }
 
+bool has_snapshot(const std::vector<std::pair<int, ReportValues>> &before, int mesh_id) {
+  return std::any_of(before.begin(), before.end(),
+                     [mesh_id](const std::pair<int, ReportValues> &member) { return member.first == mesh_id; });
+}
+
+void LedReceiver::resend() {
+  for (Pixel &pixel : this->pixels_)
+    pixel.sent = NONE;
+}
+
 void LedReceiver::set_layout(const std::vector<int> &destinations) {
   this->destinations_ = destinations;
   this->reset();
