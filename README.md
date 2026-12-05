@@ -43,10 +43,10 @@ Per entry in `devices`, `diagnostics: true` adds all of these as diagnostic enti
 | `firmware_version` | for example `2.2.6` | From the advertisement, which needs `esp32_ble_tracker: scan_parameters: active: true`; or from the device information of the connected node. The reading of the advertisement bytes is inferred from the values. |
 | `hardware_version`, `model`, `manufacturer` | `4.0`, `EPanel_450`, `AwoX` | Bluetooth device information, **only for the node the hub is connected to**. Others stay unknown until the hub connects to them once. |
 | `product_id`, `mac_address` | `0x25`, `A4:C1:...` | Mesh query. |
-| `mesh_groups` | `10, 12` or `none` | Mesh query. Often the rooms of the app. |
+| `mesh_groups` | `10, 12` or `none` | Mesh query. Often the rooms of the app. Asked until known; a change shows after a restart of the hub. |
 | `color_duration`, `fade_duration` | color loop settings, as stored (unit not verified, milliseconds assumed) | Mesh query, asked again every hour. |
 | `device_clock` | `2026-12-05 09:32:04` | The device's own clock as it was when asked, once an hour. It does not tick in Home Assistant. |
-| `schedules` | raw bytes | Not decoded. |
+| `schedules` | raw bytes | Not decoded. Asked again every hour. |
 | `signal_strength` | dBm | How strong the hub receives the advertisement, at most once a minute. The connected node does not advertise. |
 
 Already there before: `online`, and `power` and `voltage` of plugs. Our panels did not answer the queries for motion sensor, luminosity and power loss behaviour.
