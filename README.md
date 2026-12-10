@@ -2,7 +2,7 @@
 
 ## About this fork
 
-This is a fork of [fsaris/EspHome-AwoX-BLE-mesh-hub](https://github.com/fsaris/EspHome-AwoX-BLE-mesh-hub), which does the hard work. Use the branch `eglo-hub`; `main` follows the original. It differs from the original in these ways (state 2026-12-05 with the original at `d5a79fb`, tested with EGLO panels on an ESP32-S3):
+This is a fork of [fsaris/EspHome-AwoX-BLE-mesh-hub](https://github.com/fsaris/EspHome-AwoX-BLE-mesh-hub), which does the hard work. Use the branch `eglo-hub`; `main` follows the original. It differs from the original in these ways (state 2026-12-05 on top of the original at `6d23bf5`, tested with EGLO panels on an ESP32-S3):
 
 - **Disco**: a rainbow on a mesh group, up to 20 changes of color per second, with auto off; the panels get their state back afterwards. See [Groups and disco](#groups-and-disco).
 - **LedFx**: the hub takes colors by DDP, for one group, several zones or single devices. See [Groups and disco](#groups-and-disco).
@@ -10,7 +10,7 @@ This is a fork of [fsaris/EspHome-AwoX-BLE-mesh-hub](https://github.com/fsaris/E
 - **Commands** work differently, see [Command confirmation](#command-confirmation): shown at once, followed for a few seconds (`command_window`, `retry_delay`), newest wins, and a change made by remote control or app has priority.
 - **State** is not taken from reports marked offline, and offline members do not decide a group state.
 - **Protocol** as the AwoX app speaks it, see [Protocol: what differs from the original](#protocol-what-differs-from-the-original), and [diagnostic sensors](#diagnostics) for what the devices tell about themselves.
-- **Connections**: recovery after a failed connection attempt, back off from devices that can not be paired, and fixes in the handling of connection slots, also with several connections.
+- **Connections**: back off from devices that can not be paired, and fixes in the handling of connection slots, also with several connections.
 - **Configuration** that silently did nothing is rejected or normalised.
 - **Development**: unit tests that run without hardware (`tests/unit/run.sh`), report decoding in a testable file, ESPHome 2026.11 or newer, CI pinned to one release.
 - **Credentials tool**: more careful with passwords. The hosted page linked below is the original one; the changed one is in [`awoxh-mesh-credentials-tool`](awoxh-mesh-credentials-tool).
