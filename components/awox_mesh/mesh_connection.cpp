@@ -191,22 +191,11 @@ bool MeshConnection::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
       // reports DISCONNECT_EVT before OPEN_EVT, and ESPHome ignores an OPEN_EVT for another address.
       ESP_LOGD(TAG, "[%u] [%s] ESP_GATTC_DISCONNECT_EVT, reason %d", this->connection_index_,
                this->address_str_, param->disconnect.reason);
-      // While still connecting, a failed attempt also sends OPEN_EVT, which BLEClientBase needs to get back to idle.
-      // Dropping the address now would make it ignore that event and stay "connecting" forever, which stops scanning.
-      if (param->disconnect.reason > 0 && this->state() != esp32_ble_tracker::ClientState::CONNECTING) {
-        this->set_address(0);
-      }
-      break;
-    }
-    case ESP_GATTC_CLOSE_EVT: {
-      // Free the slot if the disconnect arrived while still connecting
-      if (this->get_address() != 0) {
-        this->set_address(0);
-      }
       break;
     }
     case ESP_GATTC_SEARCH_CMPL_EVT:
     case ESP_GATTC_OPEN_EVT: {
+      // A failed connect has no link to close, so on_disconnect_complete() is not called
       if (event == ESP_GATTC_OPEN_EVT && param->open.status != ESP_GATT_OK &&
           param->open.status != ESP_GATT_ALREADY_OPEN) {
         this->set_address(0);
