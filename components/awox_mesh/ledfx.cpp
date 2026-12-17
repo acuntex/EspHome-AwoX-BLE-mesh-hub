@@ -68,6 +68,14 @@ bool has_snapshot(const std::vector<std::pair<int, ReportValues>> &before, int m
                      [mesh_id](const std::pair<int, ReportValues> &member) { return member.first == mesh_id; });
 }
 
+ReportValues joined_snapshot(bool known, const ReportValues &last_known, const ReportValues &report) {
+  if (!known || !report.color_mode || report.sequence_mode || report.candle_mode)
+    return report;
+  ReportValues before = last_known;
+  before.state = report.state;
+  return before;
+}
+
 std::vector<std::pair<int, ReportValues>> take_outside(std::vector<std::pair<int, ReportValues>> &before,
                                                        const std::vector<int> &members) {
   std::vector<std::pair<int, ReportValues>> kept, outside;

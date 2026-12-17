@@ -29,6 +29,17 @@ inline bool keep_snapshot(bool armed, bool streaming) { return armed && streamin
 // Whether the state of a device is captured already
 bool has_snapshot(const std::vector<std::pair<int, ReportValues>> &before, int mesh_id);
 
+// Whether a report of a device is the moment to capture it for the running show: a member that has no state kept yet
+inline bool joins_show(bool show_running, bool member, bool has_snapshot) {
+  return show_running && member && !has_snapshot;
+}
+
+// What a show gives back to a device it could not capture when it started, taken from the first report after that.
+// A plain color can already be one of the show: then the look it was last known to have, with the power of the report
+// (someone may just have switched it on at the wall). Anything else is its own state, a show only sends plain colors.
+// A device never heard of gives the report itself, nothing better is known.
+ReportValues joined_snapshot(bool known, const ReportValues &last_known, const ReportValues &report);
+
 // Removes the states of devices that are not among `members` from the list and returns them
 std::vector<std::pair<int, ReportValues>> take_outside(std::vector<std::pair<int, ReportValues>> &before,
                                                        const std::vector<int> &members);

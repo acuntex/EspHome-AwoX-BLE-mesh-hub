@@ -897,6 +897,14 @@ void AwoxMesh::refresh(Device *device) {
 }
 
 void AwoxMesh::on_online_report(Device *device, const ReportValues &values) {
+  // Not captured when the show started, for example switched on at the wall since: this is the last moment before
+  // the colors of the show replace what is known of it
+  if (joins_show(this->show_running_(), id_in_vector(device->mesh_id, this->disco_members_),
+                 has_snapshot(this->disco_before_, device->mesh_id))) {
+    this->disco_before_.emplace_back(device->mesh_id,
+                                     joined_snapshot(device->reported, device->shown_values(), values));
+    this->sender_.destination(device->mesh_id).drop();
+  }
   device->reported = true;
   device->reported_values = values;
   const bool disco = this->show_running_() || this->disco_settling_;

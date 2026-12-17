@@ -5,6 +5,8 @@
 
 using esphome::awox_mesh::command_disarms;
 using esphome::awox_mesh::has_snapshot;
+using esphome::awox_mesh::joined_snapshot;
+using esphome::awox_mesh::joins_show;
 using esphome::awox_mesh::keep_snapshot;
 using esphome::awox_mesh::ReportValues;
 using esphome::awox_mesh::take_outside;
@@ -199,7 +201,61 @@ static void test_a_silent_stream_stays_silent_when_the_clock_wraps() {
   CHECK(!r.streaming(1500));  // 49.7 days later
 }
 
+// Fault (seen 2026-12-17): a panel that became reachable only after the show had started was never captured, so it
+// kept the show color, and the next show captured that color as its state
+static void test_a_device_that_joins_a_running_show_gets_its_last_state_back() {
+  ReportValues known;
+  known.state = false;
+  known.temperature = 60;
+  known.white_brightness = 100;
+  ReportValues show;
+  show.state = true;
+  show.color_mode = true;
+  show.red = 200;
+  show.color_brightness = 255;
+  // Switched on at the wall during the show: the look from before, and it stays on
+  ReportValues before = joined_snapshot(true, known, show);
+  CHECK(before.state && !before.color_mode && before.temperature == 60 && before.white_brightness == 100);
+  // Its own look, set by remote while out of reach: a show sends no white, so this is not from the show
+  ReportValues cold;
+  cold.state = true;
+  cold.temperature = 5;
+  cold.white_brightness = 30;
+  before = joined_snapshot(true, known, cold);
+  CHECK(before.state && before.temperature == 5 && before.white_brightness == 30);
+  ReportValues candle = show;
+  candle.candle_mode = true;
+  CHECK(joined_snapshot(true, known, candle).candle_mode);
+  // Back in reach but off, with a color the show may have left: the known look, off
+  ReportValues lit = known;
+  lit.state = true;
+  ReportValues dark = show;
+  dark.state = false;
+  before = joined_snapshot(true, lit, dark);
+  CHECK(!before.state && !before.color_mode && before.temperature == 60);
+  // Only once, only members, only while the show runs
+  CHECK(joins_show(true, true, false));
+  CHECK(!joins_show(true, true, true));
+  CHECK(!joins_show(true, false, false));
+  CHECK(!joins_show(false, true, false));
+  // Never heard of, for example after a restart of the hub: what it says first
+  ReportValues white;
+  white.state = true;
+  white.temperature = 20;
+  white.white_brightness = 50;
+  before = joined_snapshot(false, ReportValues{}, white);
+  CHECK(before.state && !before.color_mode && before.temperature == 20 && before.white_brightness == 50);
+  // Also when that is a color, which may be one of the show
+  before = joined_snapshot(false, ReportValues{}, show);
+  CHECK(before.state && before.color_mode && before.red == 200);
+  // A color loop is its own state as well
+  ReportValues loop = show;
+  loop.sequence_mode = true;
+  CHECK(joined_snapshot(true, known, loop).sequence_mode);
+}
+
 void run_ledfx_tests() {
+  test_a_device_that_joins_a_running_show_gets_its_last_state_back();
   test_a_silent_stream_stays_silent_when_the_clock_wraps();
   test_states_outside_the_new_show_are_taken_out();
   test_the_snapshot_survives_while_the_stream_lives();
