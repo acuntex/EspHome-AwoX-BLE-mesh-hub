@@ -198,7 +198,25 @@ static void test_a_report_from_before_the_repair_is_not_answered() {
   CHECK(!group_repair({}, after_linking, 2, 0, true, false).from_before);
 }
 
+// Found in review: the answer after a repair can get lost like any report, and nothing asked again within the hour
+static void test_groups_are_asked_for_until_an_answer_settles_them() {
+  const uint8_t after_linking[] = {10, 18};
+  const uint8_t complete[] = {10, 18, 200, 202};
+  // A repair was written: whether it arrived is not known yet
+  CHECK(group_repair({200, 202}, after_linking, 2, 0, false, false).unsettled);
+  // A report from before a change or a question, also when nothing is left to try this hour
+  CHECK(group_repair({200, 202}, complete, 4, 0, true, false).unsettled);
+  CHECK(group_repair({200, 202}, after_linking, 2, 3, true, false).unsettled);
+  // Settled: all there, or the device did not take them and is left alone for this hour
+  CHECK(!group_repair({200, 202}, complete, 4, 0, false, false).unsettled);
+  CHECK(!group_repair({200, 202}, after_linking, 2, 3, false, false).unsettled);
+  // During a show nothing is written, the question after it is the one that follows
+  CHECK(!group_repair({200, 202}, after_linking, 2, 0, false, true).unsettled);
+  CHECK(!group_repair({}, after_linking, 2, 0, true, false).unsettled);
+}
+
 void run_rules_tests() {
+  test_groups_are_asked_for_until_an_answer_settles_them();
   test_groups_of_ours_a_device_lost_are_added_again();
   test_a_group_missing_during_a_show_is_asked_for_after_it();
   test_a_report_from_before_the_repair_is_not_answered();

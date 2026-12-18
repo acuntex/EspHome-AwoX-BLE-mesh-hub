@@ -419,6 +419,8 @@ and never those of a remote control.
 - A report that arrives while a change of the device's groups or a question for its groups still waits to be sent
   is from before it and is not answered; the answer to that question is.
 - A repair counts towards the three only when its change could be handed to the mesh.
+- After a repair, and after a report that was not answered, the groups are asked for again until an answer settles
+  it (a few times every 5 seconds, then once a minute), because an answer can get lost.
 - At most three reports an hour per device are answered this way (one answer may add several groups): a device that
   does not take a group, for example because its 8 slots are full, is not written to for ever.
 - `remove_from_group` of a listed group is undone by this. Take the group out of `keep_groups` first.

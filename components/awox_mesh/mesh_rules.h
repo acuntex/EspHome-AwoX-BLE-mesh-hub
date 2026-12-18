@@ -51,6 +51,9 @@ struct GroupRepair {
   // The report is from before a change or a question that is on its way: it says nothing, the answer to that
   // question does
   bool from_before = false;
+  // What the device has is not known for sure (a repair is written, or the report is from before): its groups are
+  // asked for again until an answer settles it, that answer can get lost like any report
+  bool unsettled = false;
 };
 // `repairs` counts the reports this hour that were answered with writes: a device that does not take a group is not
 // written to for ever. `on_its_way`: a change of its groups or the question after it still waits to be sent, so this

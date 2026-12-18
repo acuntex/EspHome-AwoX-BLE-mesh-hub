@@ -76,6 +76,7 @@ GroupRepair group_repair(const std::vector<uint8_t> &kept, const uint8_t *report
                          bool on_its_way, bool show) {
   GroupRepair repair;
   repair.from_before = on_its_way && !kept.empty();
+  repair.unsettled = repair.from_before;
   if (on_its_way || repairs >= GROUP_REPAIRS_AN_HOUR)
     return repair;
   for (uint8_t group : kept) {
@@ -89,6 +90,7 @@ GroupRepair group_repair(const std::vector<uint8_t> &kept, const uint8_t *report
     repair.after_show = !repair.add.empty();
     repair.add.clear();
   }
+  repair.unsettled = !repair.add.empty();
   return repair;
 }
 
