@@ -184,6 +184,14 @@ void MeshSender::command_given(int dest) {
   }
 }
 
+bool MeshSender::has_group_change(int dest) const {
+  for (const Pending &pending : this->requests_) {
+    if (pending.dest == dest && pending.kind == Request::SET_GROUP)
+      return true;
+  }
+  return false;
+}
+
 bool MeshSender::has_requests(int dest) const {
   for (const Pending &pending : this->requests_) {
     const bool diagnostic = pending.kind == Request::COLOR_DURATION_QUERY ||

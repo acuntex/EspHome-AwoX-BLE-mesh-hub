@@ -1050,14 +1050,17 @@ void AwoxMesh::drop_group_members_(int dest) {
   }
 }
 
-void AwoxMesh::set_group_(int mesh_id, int group, bool member) {
+bool AwoxMesh::set_group_(int mesh_id, int group, bool member) {
   // Group 0 and 255 are not to be touched: every device, and the empty slot
   if (mesh_id <= 0 || mesh_id >= GROUP_DESTINATION || group <= 0 || group >= 255) {
     ESP_LOGW(TAG, "Not changing group %d of device %d", group, mesh_id);
-    return;
+    return false;
   }
-  if (!this->sender_.set_group(mesh_id, group, member))
+  if (!this->sender_.set_group(mesh_id, group, member)) {
     ESP_LOGW(TAG, "No connection to the mesh, the group is not changed");
+    return false;
+  }
+  return true;
 }
 
 void AwoxMesh::restore_kept_groups(Device *device, const uint8_t *reported, size_t count) {
@@ -1066,15 +1069,22 @@ void AwoxMesh::restore_kept_groups(Device *device, const uint8_t *reported, size
     if (entry.mesh_id == device->mesh_id)
       kept.push_back(entry.group);
   }
-  const std::vector<uint8_t> missing = groups_to_restore(kept, reported, count, device->group_repairs,
-                                                         this->show_running_() || this->disco_settling_);
-  if (missing.empty())
+  // A change still waiting is followed by its own question: this report is from before it (a second copy over
+  // another connection, the answer to an earlier question) and must not count as a failed repair
+  if (kept.empty() || this->sender_.has_group_change(device->mesh_id))
     return;
-  device->group_repairs++;
-  for (uint8_t group : missing) {
-    ESP_LOGW(TAG, "Device %d is no longer in group %d of its keep_groups, adding it again", device->mesh_id, group);
-    this->set_group_(device->mesh_id, group, true);
+  if (this->show_running_() || this->disco_settling_) {
+    // Asked again when the show is over, see publish_held_back_()
+    device->groups_after_show = !groups_to_restore(kept, reported, count, 0, false).empty();
+    return;
   }
+  bool written = false;
+  for (uint8_t group : groups_to_restore(kept, reported, count, device->group_repairs, false)) {
+    ESP_LOGW(TAG, "Device %d is no longer in group %d of its keep_groups, adding it again", device->mesh_id, group);
+    written = this->set_group_(device->mesh_id, group, true) || written;
+  }
+  if (written)
+    device->group_repairs++;
 }
 
 void AwoxMesh::sync_groups() {
@@ -1302,6 +1312,14 @@ void AwoxMesh::restore_(int mesh_id, const ReportValues &before, const Command &
 
 void AwoxMesh::publish_held_back_() {
   this->disco_settling_ = false;
+  // Groups of keep_groups that were missing during the show: its report is asked for again
+  for (Device *device : this->mesh_devices_) {
+    if (device->groups_after_show) {
+      device->groups_after_show = false;
+      device->groups_known = false;
+      device->info_requests = 0;
+    }
+  }
   // A copy: publishing runs automations, which may start a show again
   const std::vector<int> members = this->disco_members_;
   for (int mesh_id : members) {

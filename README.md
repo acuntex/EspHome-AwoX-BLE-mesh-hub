@@ -409,11 +409,18 @@ The hub creates an ESPHome [sub-device](https://esphome.io/components/esphome/#s
 ##### `keep_groups` _(list of 1 to 254 - OPTIONAL, devices only)_
 
 Mesh groups the hub put the device in and keeps it in, for example `keep_groups: [200, 201]`, at most 8. Whenever the
-device tells its groups (after it was first heard, and every hour while it is online) and one of these is missing, the
-hub adds it again and logs a warning. Measured on panels: linking a remote control in the AwoX app takes the panel out
-of every group the app does not know, and a disco or LedFx show on such a group then skips it. Groups not listed here
-are left alone, so list only your own and never those of a remote control. Not during a disco or LedFx show, and at
-most three times an hour per device: one that does not take a group is not written to for ever.
+device tells its groups and one of these is missing, the hub adds it again and logs a warning. The device tells its
+groups after it was first heard, every hour while it is online, and after every `add_to_group` or `remove_from_group`.
+Measured on panels: linking a remote control in the AwoX app takes the panel out of every group the app does not know,
+and a disco or LedFx show on such a group then skips it. Groups not listed here are left alone, so list only your own
+and never those of a remote control.
+
+- Not during a disco or LedFx show: a device that lacked a group then is asked again when the show is over.
+- At most three reports an hour per device are answered this way (one answer may add several groups): a device that
+  does not take a group, for example because its 8 slots are full, is not written to for ever.
+- `remove_from_group` of a listed group is undone by this. Take the group out of `keep_groups` first.
+- The group report is read up to its first empty slot. Whether a panel leaves a gap when the app removes a group is
+  not measured; if it does, the hub may add a group the panel still has.
 
 ##### `online` _(binary sensor - OPTIONAL, devices only)_
 

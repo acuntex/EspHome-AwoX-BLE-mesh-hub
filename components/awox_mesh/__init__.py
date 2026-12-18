@@ -324,6 +324,12 @@ def _mesh_entity_schema(
     return validator
 
 
+def _validate_no_repeat(values: list[int]) -> list[int]:
+    if len(set(values)) != len(values):
+        raise cv.Invalid("A group is listed twice")
+    return values
+
+
 DEVICE_SCHEMA = _mesh_entity_schema(
     CONF_MESH_ID,
     cv.int_range(min=1, max=GROUP_DEST_OFFSET - 1),
@@ -332,7 +338,9 @@ DEVICE_SCHEMA = _mesh_entity_schema(
         cv.Optional(CONF_ONLINE): _ONLINE_SCHEMA,
         # Groups the hub put the device in: 0 is everyone and 255 the empty slot
         cv.Optional(CONF_KEEP_GROUPS): cv.All(
-            cv.ensure_list(cv.int_range(min=1, max=254)), cv.Length(max=8)
+            cv.ensure_list(cv.int_range(min=1, max=254)),
+            cv.Length(max=8),
+            _validate_no_repeat,
         ),
         **_DIAGNOSTIC_OPTIONS,
     },

@@ -88,7 +88,8 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
 
   std::vector<LinkView> link_views_();
   void scene_(int dest, int scene, bool store);
-  void set_group_(int mesh_id, int group, bool member);
+  // Whether the change was handed to the mesh
+  bool set_group_(int mesh_id, int group, bool member);
   // A show is a disco or a LedFx stream: colors sent past the sender, the panels restored afterwards
   bool show_running_() const { return this->disco_.running() || this->ledfx_show_; }
   void start_show_(const std::vector<int> &members, const std::vector<int> &destinations);

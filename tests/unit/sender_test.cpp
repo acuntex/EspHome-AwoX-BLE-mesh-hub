@@ -321,6 +321,20 @@ static void test_a_setting_without_a_link_is_dropped() {
   CHECK(!s.take(1400, any, p));
 }
 
+// Fault (found in review 2026-12-18): a second copy of a group report, or the answer to an earlier question, arrived
+// while the repair of the first was still waiting and used up the repairs of the hour
+static void test_whether_a_group_change_of_a_device_waits() {
+  MeshSender s = connected({});
+  Packet p;
+  s.request(7, Request::CLOCK_QUERY);
+  CHECK(!s.has_group_change(7));
+  s.set_group(7, 200, true);
+  CHECK(s.has_group_change(7) && !s.has_group_change(8));
+  CHECK(s.take(1000, any, p) && p.command == COMMAND_SET_GROUP);
+  // Sent: the question that follows it tells whether it arrived
+  CHECK(!s.has_group_change(7));
+}
+
 static void test_whether_requests_of_a_destination_wait() {
   MeshSender s = connected({});
   Packet p;
@@ -638,6 +652,7 @@ void run_sender_tests() {
   test_a_setting_goes_before_the_queries();
   test_a_setting_without_a_link_is_dropped();
   test_whether_requests_of_a_destination_wait();
+  test_whether_a_group_change_of_a_device_waits();
   test_variants_and_scenes();
   test_scenes_and_commands_keep_their_order();
   test_a_scene_without_a_link_says_so_and_a_store_goes_before_any_wish();

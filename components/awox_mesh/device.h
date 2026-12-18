@@ -41,6 +41,8 @@ class Device : public MeshDestination {
   bool groups_known = false;
   // Group reports this hour that were answered by adding groups of `keep_groups`
   uint8_t group_repairs = 0;
+  // A group of `keep_groups` was missing while a show ran
+  bool groups_after_show = false;
 
   // What the device told about itself, empty until then
   std::string info[INFO_COUNT];

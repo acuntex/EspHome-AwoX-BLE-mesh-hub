@@ -71,6 +71,8 @@ class MeshSender {
   void command_overlaps(int dest);
   // Whether diagnostic questions for the destination still wait to be sent
   bool has_requests(int dest) const;
+  // Whether a group change of this device still waits to be sent
+  bool has_group_change(int dest) const;
 
   // Whether any link can send. Call on changes.
   void set_link_up(bool up);
