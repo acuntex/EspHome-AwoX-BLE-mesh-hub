@@ -420,7 +420,10 @@ and never those of a remote control.
   is from before it and is not answered; the answer to that question is.
 - A repair counts towards the three only when its change could be handed to the mesh.
 - After a repair, and after a report that was not answered, the groups are asked for again until an answer settles
-  it (a few times every 5 seconds, then once a minute), because an answer can get lost.
+  it (a few times every 5 seconds, then once a minute), because an answer can get lost. A device that is switched
+  off in that moment is asked once a minute until it is back.
+- Reasoned from the code, not measured: a repair that goes through costs one packet per group and one question; a
+  device that never takes two groups costs up to 14 packets and 6 writes an hour.
 - At most three reports an hour per device are answered this way (one answer may add several groups): a device that
   does not take a group, for example because its 8 slots are full, is not written to for ever.
 - `remove_from_group` of a listed group is undone by this. Take the group out of `keep_groups` first.

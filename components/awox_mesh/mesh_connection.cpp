@@ -506,6 +506,7 @@ void MeshConnection::handle_packet(std::string &packet) {
         ESP_LOGD(TAG, "Group report, dev [%u] ignored. MeshID not part of allowed_mesh_ids", mesh_id);
         return;
       }
+      // Before restore_kept_groups() below, which takes it back while an answer is still awaited
       device->groups_known = true;
       this->mesh_->forget_groups(device);
       this->mesh_->set_info(device, Info::GROUPS, format_groups(report.groups, report.group_count));
