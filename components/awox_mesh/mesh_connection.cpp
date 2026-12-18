@@ -515,6 +515,7 @@ void MeshConnection::handle_packet(std::string &packet) {
       }
       // Also the groups it has left
       this->mesh_->sync_groups();
+      this->mesh_->restore_kept_groups(device, report.groups, report.group_count);
       return;
 
     case ReportKind::COLOR_DURATION:

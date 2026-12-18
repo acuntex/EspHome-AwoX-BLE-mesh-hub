@@ -6,7 +6,7 @@ This is a fork of [fsaris/EspHome-AwoX-BLE-mesh-hub](https://github.com/fsaris/E
 
 - **Disco**: a rainbow on a mesh group, up to 20 changes of color per second, with auto off; the panels get their state back afterwards. See [Groups and disco](#groups-and-disco).
 - **LedFx**: the hub takes colors by DDP, for one group, several zones or single devices. See [Groups and disco](#groups-and-disco).
-- **Effects and scenes**: the color loop variants of the app next to `Candle` and `Color loop`, scenes stored in the lamps, adding and removing mesh groups, and the durations of the color loop. See [Effects and scenes](#effects-and-scenes).
+- **Effects and scenes**: the color loop variants of the app next to `Candle` and `Color loop`, scenes stored in the lamps, adding and removing mesh groups, groups the hub keeps a device in although the app removes them ([`keep_groups`](#keep_groups-list-of-1-to-254---optional-devices-only)), and the durations of the color loop. See [Effects and scenes](#effects-and-scenes).
 - **Commands** work differently, see [Command confirmation](#command-confirmation): shown at once, followed for a few seconds (`command_window`, `retry_delay`), newest wins, and a change made by remote control or app has priority.
 - **State** is not taken from reports marked offline, and offline members do not decide a group state. The status the original asks for again after a device came online waits until a running disco or LedFx show is over.
 - **Protocol** as the AwoX app speaks it, see [Protocol: what differs from the original](#protocol-what-differs-from-the-original), and [diagnostic sensors](#diagnostics) for what the devices tell about themselves.
@@ -61,7 +61,7 @@ api:
 
 ### Groups and disco
 
-From a lambda, `id(mesh).add_to_group(mesh_id, group)` and `remove_from_group(mesh_id, group)` change one group (1 to 254) of a device that is reachable; its other groups stay. Do not touch groups a remote control uses.
+From a lambda, `id(mesh).add_to_group(mesh_id, group)` and `remove_from_group(mesh_id, group)` change one group (1 to 254) of a device that is reachable; its other groups stay. Do not touch groups a remote control uses. With [`keep_groups`](#keep_groups-list-of-1-to-254---optional-devices-only) the hub adds its own groups again when the app has removed them.
 
 `id(mesh).disco_start(group)` runs a rainbow on all members of a group with one packet per change: `set_disco_rate(5)` changes per second (1 to 20, the app sends at most 5; faster was only tried for seconds), `set_disco_auto_off(10)` minutes, 0 never. `disco_stop()` or any command that reaches a member stops it, and what the members showed is restored (after a lost connection, once it is back). A lamp that was off is switched off again; switched on by its remote it shows the last disco color. A member that has not told its state yet, or has been offline for more than a minute, is captured with its first report while the show runs: one switched on at the wall then stays on and gets back the look it was last known to have (or the one it reports, when that is no plain color), one the hub never heard of gets back what it reported first, which can already be a color of the show. A color set by remote while the lamp was out of reach is taken for a show color and replaced, and a command still open for such a lamp is dropped when it joins. A member that does not take its old state when the show ends (out of reach, switched off at the wall) gets it again with its first report after that, up to three more times, but only while it is lit in exactly the color it last reported from the show (up to a second after it): any other color, white, an effect or off is taken for someone's choice and left alone, and so is a lamp whose last report before the show ended was not a lit plain color. A command or scene from Home Assistant for it ends the waiting; a command that stopped the show is part of what is given again. This is kept until the lamp reports or the hub restarts, however long that takes. A lamp that was off before the show and is switched on by its remote in that same color, before the hub heard that it had gone off, is switched off once more. A lamp that reports for the first time in the second after the show ended is not captured; a color loop comes back as "all colors". Entities of the members are not updated while it runs, and a scene is not stored during it. Recalling a scene stops it too; a member without that scene keeps the disco color.
 
@@ -405,6 +405,15 @@ The mesh devices to make available in Home Assistant. Each entry becomes a devic
 
 The hub creates an ESPHome [sub-device](https://esphome.io/components/esphome/#sub-devices) with id `awox_mesh_<mesh_id>` for each entry, so do not use these ids yourself.
 
+
+##### `keep_groups` _(list of 1 to 254 - OPTIONAL, devices only)_
+
+Mesh groups the hub put the device in and keeps it in, for example `keep_groups: [200, 201]`, at most 8. Whenever the
+device tells its groups (after it was first heard, and every hour while it is online) and one of these is missing, the
+hub adds it again and logs a warning. Measured on panels: linking a remote control in the AwoX app takes the panel out
+of every group the app does not know, and a disco or LedFx show on such a group then skips it. Groups not listed here
+are left alone, so list only your own and never those of a remote control. Not during a disco or LedFx show, and at
+most three times an hour per device: one that does not take a group is not written to for ever.
 
 ##### `online` _(binary sensor - OPTIONAL, devices only)_
 

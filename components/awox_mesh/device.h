@@ -39,6 +39,8 @@ class Device : public MeshDestination {
   uint8_t info_requests = 0;
   // Set by the group report, which can get lost like any other
   bool groups_known = false;
+  // Group reports this hour that were answered by adding groups of `keep_groups`
+  uint8_t group_repairs = 0;
 
   // What the device told about itself, empty until then
   std::string info[INFO_COUNT];

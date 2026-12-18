@@ -839,6 +839,7 @@ void AwoxMesh::collect_diagnostics() {
         device->info_requests = 0;
       }
       device->diagnostics_requests = 0;
+      device->group_repairs = 0;
       for (size_t i = 0; i < INFO_COUNT; i++) {
         if (asked_again(static_cast<Info>(i)))
           device->info[i].clear();
@@ -1057,6 +1058,23 @@ void AwoxMesh::set_group_(int mesh_id, int group, bool member) {
   }
   if (!this->sender_.set_group(mesh_id, group, member))
     ESP_LOGW(TAG, "No connection to the mesh, the group is not changed");
+}
+
+void AwoxMesh::restore_kept_groups(Device *device, const uint8_t *reported, size_t count) {
+  std::vector<uint8_t> kept;
+  for (const KeptGroup &entry : this->kept_groups_) {
+    if (entry.mesh_id == device->mesh_id)
+      kept.push_back(entry.group);
+  }
+  const std::vector<uint8_t> missing = groups_to_restore(kept, reported, count, device->group_repairs,
+                                                         this->show_running_() || this->disco_settling_);
+  if (missing.empty())
+    return;
+  device->group_repairs++;
+  for (uint8_t group : missing) {
+    ESP_LOGW(TAG, "Device %d is no longer in group %d of its keep_groups, adding it again", device->mesh_id, group);
+    this->set_group_(device->mesh_id, group, true);
+  }
 }
 
 void AwoxMesh::sync_groups() {

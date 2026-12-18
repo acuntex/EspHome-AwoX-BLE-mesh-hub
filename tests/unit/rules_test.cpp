@@ -152,7 +152,28 @@ static void test_the_status_after_coming_online_waits_for_a_show() {
   CHECK(!status_check_due(true, 60000, true));
 }
 
+// Fault (measured 2026-12-18): linking a remote in the app took the panel out of the groups the hub had put it in
+// (200 and its floor), and disco, LedFx and floor commands skipped it until someone added them by hand
+static void test_groups_of_ours_a_device_lost_are_added_again() {
+  const uint8_t after_linking[] = {10, 18};
+  CHECK((groups_to_restore({200, 202}, after_linking, 2, 0, false) == std::vector<uint8_t>{200, 202}));
+  const uint8_t one_arrived[] = {10, 18, 202};
+  CHECK((groups_to_restore({200, 202}, one_arrived, 3, 1, false) == std::vector<uint8_t>{200}));
+  const uint8_t complete[] = {10, 18, 200, 202};
+  CHECK(groups_to_restore({200, 202}, complete, 4, 0, false).empty());
+  // Nothing of ours configured: the groups of a device are not the hub's business
+  CHECK(groups_to_restore({}, after_linking, 2, 0, false).empty());
+  // A device that does not take a group (its table is full) is not asked for ever: a few times an hour
+  CHECK(!groups_to_restore({200, 202}, after_linking, 2, 2, false).empty());
+  CHECK(groups_to_restore({200, 202}, after_linking, 2, 3, false).empty());
+  // Not into a show, whose packets the writes and the answers would compete with
+  CHECK(groups_to_restore({200, 202}, after_linking, 2, 0, true).empty());
+  // A device in no group at all
+  CHECK((groups_to_restore({200}, nullptr, 0, 0, false) == std::vector<uint8_t>{200}));
+}
+
 void run_rules_tests() {
+  test_groups_of_ours_a_device_lost_are_added_again();
   test_the_status_after_coming_online_waits_for_a_show();
   test_whose_state_a_show_keeps();
   test_what_hits_a_disco();

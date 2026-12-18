@@ -88,6 +88,7 @@ CONF_ALLOWED_ADDRESSES = "allowed_mac_addresses"
 CONF_GROUPS = "groups"
 CONF_MESH_ID = "mesh_id"
 CONF_ONLINE = "online"
+CONF_KEEP_GROUPS = "keep_groups"
 CONF_GROUP_ID = "group_id"
 CONF_DEVICE_NAME = "device_name"
 CONF_ACTIVE_CONNECTIONS = "active_connections"
@@ -327,7 +328,14 @@ DEVICE_SCHEMA = _mesh_entity_schema(
     CONF_MESH_ID,
     cv.int_range(min=1, max=GROUP_DEST_OFFSET - 1),
     "awox_mesh_",
-    extra_options={cv.Optional(CONF_ONLINE): _ONLINE_SCHEMA, **_DIAGNOSTIC_OPTIONS},
+    extra_options={
+        cv.Optional(CONF_ONLINE): _ONLINE_SCHEMA,
+        # Groups the hub put the device in: 0 is everyone and 255 the empty slot
+        cv.Optional(CONF_KEEP_GROUPS): cv.All(
+            cv.ensure_list(cv.int_range(min=1, max=254)), cv.Length(max=8)
+        ),
+        **_DIAGNOSTIC_OPTIONS,
+    },
 )
 GROUP_SCHEMA = _mesh_entity_schema(
     CONF_GROUP_ID,
@@ -566,6 +574,8 @@ async def to_code(config: ConfigType) -> None:
 
     for entry in config[CONF_DEVICES]:
         await _register_entity(var, entry[CONF_MESH_ID], entry)
+        for group in entry.get(CONF_KEEP_GROUPS, []):
+            cg.add(var.keep_in_group(entry[CONF_MESH_ID], group))
     for entry in config[CONF_GROUPS]:
         await _register_entity(var, entry[CONF_GROUP_ID] + GROUP_DEST_OFFSET, entry)
 

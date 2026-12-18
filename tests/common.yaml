@@ -42,6 +42,7 @@ awox_mesh:
 
   devices:
     - mesh_id: 1
+      keep_groups: [200, 201]
       name: Coffee machine
       type: PLUG
       icon: mdi:power-socket-de

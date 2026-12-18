@@ -41,6 +41,13 @@ bool may_connect_again(uint8_t failures, uint32_t since_failure, bool has_active
 // its power-on state). Not while a show runs or settles: the answers of all would compete with its packets.
 bool status_check_due(bool pending, uint32_t since_online_ms, bool show);
 
+// The groups the hub keeps a device in (`keep_groups`) that its group report lacks and that are to be added now: the
+// app takes a device out of the groups it does not know when a remote is linked. `repairs` counts the reports this
+// hour that were answered with writes: a device that does not take a group is not written to for ever. Not during a
+// show.
+std::vector<uint8_t> groups_to_restore(const std::vector<uint8_t> &kept, const uint8_t *reported, size_t count,
+                                       uint8_t repairs, bool show);
+
 // Whether product and groups of a device should be asked for again
 bool device_info_due(bool identified, bool groups_known, uint8_t requests, uint32_t requested_at, uint32_t now);
 

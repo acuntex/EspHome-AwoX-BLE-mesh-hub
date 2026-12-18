@@ -70,6 +70,23 @@ bool status_check_due(bool pending, uint32_t since_online_ms, bool show) {
   return pending && !show && since_online_ms >= STATUS_CHECK_AFTER_ONLINE_MS;
 }
 
+static constexpr uint8_t GROUP_REPAIRS_AN_HOUR = 3;
+
+std::vector<uint8_t> groups_to_restore(const std::vector<uint8_t> &kept, const uint8_t *reported, size_t count,
+                                       uint8_t repairs, bool show) {
+  std::vector<uint8_t> missing;
+  if (show || repairs >= GROUP_REPAIRS_AN_HOUR)
+    return missing;
+  for (uint8_t group : kept) {
+    bool has = false;
+    for (size_t i = 0; i < count; i++)
+      has = has || reported[i] == group;
+    if (!has)
+      missing.push_back(group);
+  }
+  return missing;
+}
+
 bool device_info_due(bool identified, bool groups_known, uint8_t requests, uint32_t requested_at, uint32_t now) {
   // Asked a few times quickly and then now and then: not every device answers, and a mesh id may be no device at all
   const uint32_t pause = requests >= GROUP_INFO_REQUESTS ? GROUP_INFO_LATER_MS : INFO_REPEAT_MS;

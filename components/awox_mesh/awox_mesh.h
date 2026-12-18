@@ -242,6 +242,10 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   void forget_groups(Device *device);
   // Brings the state of all groups up to date
   void sync_groups();
+  // After a group report: adds the groups of `keep_groups` the device is no longer in
+  void restore_kept_groups(Device *device, const uint8_t *reported, size_t count);
+  // From the configuration: a group of ours the device is to stay in
+  void keep_in_group(int mesh_id, uint8_t group) { this->kept_groups_.push_back({mesh_id, group}); }
   // Something a device told about itself, shown when its entry has the sensor
   void set_info(Device *device, Info info, const std::string &value);
   void set_command_window(uint32_t window) { this->sender_.set_window(window); }
@@ -294,6 +298,12 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   std::vector<std::pair<int, ReportValues>> disco_before_{};
   // Restores given that their device has not confirmed: one that was out of reach gets it again when it is back
   std::vector<PendingRestore> restores_pending_{};
+  // `keep_groups` of the devices
+  struct KeptGroup {
+    int mesh_id;
+    uint8_t group;
+  };
+  std::vector<KeptGroup> kept_groups_{};
   // Late reports of disco colors say nothing about commands for a moment
   uint32_t disco_ended_{0};
   bool disco_settling_{false};
