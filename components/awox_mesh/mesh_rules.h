@@ -48,6 +48,9 @@ struct GroupRepair {
   std::vector<uint8_t> add;
   // Some are missing, but a show runs: its groups are to be asked for again when the show is over
   bool after_show = false;
+  // The report is from before a change or a question that is on its way: it says nothing, the answer to that
+  // question does
+  bool from_before = false;
 };
 // `repairs` counts the reports this hour that were answered with writes: a device that does not take a group is not
 // written to for ever. `on_its_way`: a change of its groups or the question after it still waits to be sent, so this

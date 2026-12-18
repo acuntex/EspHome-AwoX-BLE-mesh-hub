@@ -1074,6 +1074,11 @@ void AwoxMesh::restore_kept_groups(Device *device, const uint8_t *reported, size
   const GroupRepair repair =
       group_repair(kept, reported, count, device->group_repairs, this->sender_.group_change_on_its_way(device->mesh_id),
                    this->show_running_() || this->disco_settling_);
+  if (repair.from_before) {
+    // The answer that counts is still to come and can get lost like any other: asked again then
+    device->groups_known = false;
+    return;
+  }
   // Asked again when the show is over, see publish_held_back_()
   device->groups_after_show = repair.after_show;
   bool written = false;

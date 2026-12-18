@@ -188,8 +188,14 @@ static void test_a_group_missing_during_a_show_is_asked_for_after_it() {
 static void test_a_report_from_before_the_repair_is_not_answered() {
   const uint8_t after_linking[] = {10, 18};
   const GroupRepair waiting = group_repair({200, 202}, after_linking, 2, 1, true, false);
-  CHECK(waiting.add.empty() && !waiting.after_show);
-  CHECK(!group_repair({200, 202}, after_linking, 2, 1, true, true).after_show);
+  CHECK(waiting.add.empty() && waiting.from_before);
+  // Found in the next review: such a report took back the question after the show that an earlier one had asked
+  // for. It says nothing, also not that nothing is missing.
+  CHECK(group_repair({200, 202}, after_linking, 2, 1, true, true).from_before);
+  CHECK(!group_repair({200, 202}, after_linking, 2, 1, false, false).from_before);
+  CHECK(!group_repair({200, 202}, after_linking, 2, 1, false, true).from_before);
+  // Nothing of ours configured: nothing to wait for
+  CHECK(!group_repair({}, after_linking, 2, 0, true, false).from_before);
 }
 
 void run_rules_tests() {

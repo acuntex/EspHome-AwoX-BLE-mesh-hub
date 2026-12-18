@@ -75,6 +75,7 @@ static constexpr uint8_t GROUP_REPAIRS_AN_HOUR = 3;
 GroupRepair group_repair(const std::vector<uint8_t> &kept, const uint8_t *reported, size_t count, uint8_t repairs,
                          bool on_its_way, bool show) {
   GroupRepair repair;
+  repair.from_before = on_its_way && !kept.empty();
   if (on_its_way || repairs >= GROUP_REPAIRS_AN_HOUR)
     return repair;
   for (uint8_t group : kept) {
