@@ -1069,17 +1069,15 @@ void AwoxMesh::restore_kept_groups(Device *device, const uint8_t *reported, size
     if (entry.mesh_id == device->mesh_id)
       kept.push_back(entry.group);
   }
-  // A change still waiting is followed by its own question: this report is from before it (a second copy over
-  // another connection, the answer to an earlier question) and must not count as a failed repair
-  if (kept.empty() || this->sender_.has_group_change(device->mesh_id))
+  if (kept.empty())
     return;
-  if (this->show_running_() || this->disco_settling_) {
-    // Asked again when the show is over, see publish_held_back_()
-    device->groups_after_show = !groups_to_restore(kept, reported, count, 0, false).empty();
-    return;
-  }
+  const GroupRepair repair =
+      group_repair(kept, reported, count, device->group_repairs, this->sender_.group_change_on_its_way(device->mesh_id),
+                   this->show_running_() || this->disco_settling_);
+  // Asked again when the show is over, see publish_held_back_()
+  device->groups_after_show = repair.after_show;
   bool written = false;
-  for (uint8_t group : groups_to_restore(kept, reported, count, device->group_repairs, false)) {
+  for (uint8_t group : repair.add) {
     ESP_LOGW(TAG, "Device %d is no longer in group %d of its keep_groups, adding it again", device->mesh_id, group);
     written = this->set_group_(device->mesh_id, group, true) || written;
   }

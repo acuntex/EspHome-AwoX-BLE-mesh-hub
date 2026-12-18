@@ -72,19 +72,23 @@ bool status_check_due(bool pending, uint32_t since_online_ms, bool show) {
 
 static constexpr uint8_t GROUP_REPAIRS_AN_HOUR = 3;
 
-std::vector<uint8_t> groups_to_restore(const std::vector<uint8_t> &kept, const uint8_t *reported, size_t count,
-                                       uint8_t repairs, bool show) {
-  std::vector<uint8_t> missing;
-  if (show || repairs >= GROUP_REPAIRS_AN_HOUR)
-    return missing;
+GroupRepair group_repair(const std::vector<uint8_t> &kept, const uint8_t *reported, size_t count, uint8_t repairs,
+                         bool on_its_way, bool show) {
+  GroupRepair repair;
+  if (on_its_way || repairs >= GROUP_REPAIRS_AN_HOUR)
+    return repair;
   for (uint8_t group : kept) {
     bool has = false;
     for (size_t i = 0; i < count; i++)
       has = has || reported[i] == group;
     if (!has)
-      missing.push_back(group);
+      repair.add.push_back(group);
   }
-  return missing;
+  if (show) {
+    repair.after_show = !repair.add.empty();
+    repair.add.clear();
+  }
+  return repair;
 }
 
 bool device_info_due(bool identified, bool groups_known, uint8_t requests, uint32_t requested_at, uint32_t now) {

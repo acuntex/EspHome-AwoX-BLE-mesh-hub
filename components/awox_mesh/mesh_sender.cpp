@@ -184,9 +184,9 @@ void MeshSender::command_given(int dest) {
   }
 }
 
-bool MeshSender::has_group_change(int dest) const {
+bool MeshSender::group_change_on_its_way(int dest) const {
   for (const Pending &pending : this->requests_) {
-    if (pending.dest == dest && pending.kind == Request::SET_GROUP)
+    if (pending.dest == dest && (pending.kind == Request::SET_GROUP || pending.kind == Request::GROUPS))
       return true;
   }
   return false;

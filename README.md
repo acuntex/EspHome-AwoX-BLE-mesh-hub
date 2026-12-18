@@ -416,6 +416,8 @@ and a disco or LedFx show on such a group then skips it. Groups not listed here 
 and never those of a remote control.
 
 - Not during a disco or LedFx show: a device that lacked a group then is asked again when the show is over.
+- A report that arrives while a change of the device's groups, or the question after it, still waits to be sent is
+  from before that change and is not answered.
 - At most three reports an hour per device are answered this way (one answer may add several groups): a device that
   does not take a group, for example because its 8 slots are full, is not written to for ever.
 - `remove_from_group` of a listed group is undone by this. Take the group out of `keep_groups` first.

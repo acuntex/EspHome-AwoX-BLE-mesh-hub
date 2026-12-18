@@ -156,24 +156,46 @@ static void test_the_status_after_coming_online_waits_for_a_show() {
 // (200 and its floor), and disco, LedFx and floor commands skipped it until someone added them by hand
 static void test_groups_of_ours_a_device_lost_are_added_again() {
   const uint8_t after_linking[] = {10, 18};
-  CHECK((groups_to_restore({200, 202}, after_linking, 2, 0, false) == std::vector<uint8_t>{200, 202}));
+  CHECK((group_repair({200, 202}, after_linking, 2, 0, false, false).add == std::vector<uint8_t>{200, 202}));
   const uint8_t one_arrived[] = {10, 18, 202};
-  CHECK((groups_to_restore({200, 202}, one_arrived, 3, 1, false) == std::vector<uint8_t>{200}));
+  CHECK((group_repair({200, 202}, one_arrived, 3, 1, false, false).add == std::vector<uint8_t>{200}));
   const uint8_t complete[] = {10, 18, 200, 202};
-  CHECK(groups_to_restore({200, 202}, complete, 4, 0, false).empty());
+  CHECK(group_repair({200, 202}, complete, 4, 0, false, false).add.empty());
   // Nothing of ours configured: the groups of a device are not the hub's business
-  CHECK(groups_to_restore({}, after_linking, 2, 0, false).empty());
+  CHECK(group_repair({}, after_linking, 2, 0, false, false).add.empty());
   // A device that does not take a group (its table is full) is not asked for ever: a few times an hour
-  CHECK(!groups_to_restore({200, 202}, after_linking, 2, 2, false).empty());
-  CHECK(groups_to_restore({200, 202}, after_linking, 2, 3, false).empty());
-  // Not into a show, whose packets the writes and the answers would compete with
-  CHECK(groups_to_restore({200, 202}, after_linking, 2, 0, true).empty());
+  CHECK(!group_repair({200, 202}, after_linking, 2, 2, false, false).add.empty());
+  CHECK(group_repair({200, 202}, after_linking, 2, 3, false, false).add.empty());
   // A device in no group at all
-  CHECK((groups_to_restore({200}, nullptr, 0, 0, false) == std::vector<uint8_t>{200}));
+  CHECK((group_repair({200}, nullptr, 0, 0, false, false).add == std::vector<uint8_t>{200}));
+}
+
+// Found in review: a group missing during a show stayed missing until the next hourly read
+static void test_a_group_missing_during_a_show_is_asked_for_after_it() {
+  const uint8_t after_linking[] = {10, 18};
+  // Not into a show, whose packets the writes and the answers would compete with
+  const GroupRepair during = group_repair({200, 202}, after_linking, 2, 0, false, true);
+  CHECK(during.add.empty() && during.after_show);
+  // Nothing missing, or nothing left to try this hour: no question after the show either
+  const uint8_t complete[] = {10, 18, 200, 202};
+  CHECK(!group_repair({200, 202}, complete, 4, 0, false, true).after_show);
+  CHECK(!group_repair({200, 202}, after_linking, 2, 3, false, true).after_show);
+  CHECK(!group_repair({200, 202}, after_linking, 2, 0, false, false).after_show);
+}
+
+// Found in review: a second copy of a report, or the answer to an earlier question, arrived while the repair of the
+// first was on its way and used up the repairs of the hour
+static void test_a_report_from_before_the_repair_is_not_answered() {
+  const uint8_t after_linking[] = {10, 18};
+  const GroupRepair waiting = group_repair({200, 202}, after_linking, 2, 1, true, false);
+  CHECK(waiting.add.empty() && !waiting.after_show);
+  CHECK(!group_repair({200, 202}, after_linking, 2, 1, true, true).after_show);
 }
 
 void run_rules_tests() {
   test_groups_of_ours_a_device_lost_are_added_again();
+  test_a_group_missing_during_a_show_is_asked_for_after_it();
+  test_a_report_from_before_the_repair_is_not_answered();
   test_the_status_after_coming_online_waits_for_a_show();
   test_whose_state_a_show_keeps();
   test_what_hits_a_disco();
