@@ -10,7 +10,7 @@ This is a fork of [fsaris/EspHome-AwoX-BLE-mesh-hub](https://github.com/fsaris/E
 - **Commands** work differently, see [Command confirmation](#command-confirmation): shown at once, followed for a few seconds (`command_window`, `retry_delay`), newest wins, and a change made by remote control or app has priority.
 - **State** is not taken from reports marked offline, and offline members do not decide a group state.
 - **Protocol** as the AwoX app speaks it, see [Protocol: what differs from the original](#protocol-what-differs-from-the-original), and [diagnostic sensors](#diagnostics) for what the devices tell about themselves.
-- **Connections**: back off from devices that can not be paired, and fixes in the handling of connection slots, also with several connections.
+- **Connections**: back off from devices that can not be paired or whose link is gone again within ten seconds, reports are only read once a link is paired, and fixes in the handling of connection slots, also with several connections.
 - **Configuration** that silently did nothing is rejected or normalised.
 - **Development**: unit tests that run without hardware (`tests/unit/run.sh`), report decoding in a testable file, ESPHome 2026.11 or newer, CI pinned to one release.
 - **Credentials tool**: more careful with passwords. The hosted page linked below is the original one; the changed one is in [`awoxh-mesh-credentials-tool`](awoxh-mesh-credentials-tool).
@@ -140,13 +140,13 @@ Per entry in `devices`, `diagnostics: true` adds all of these as diagnostic enti
 | `model` | `EPanel_450` | From the product id with the names of the app (our five panel types), or the device information of the connected node. |
 | `manufacturer` | `AwoX` | Bluetooth device information, **only for the node the hub is connected to**. |
 | `product_id`, `mac_address` | `0x25`, `A4:C1:...` | Mesh query. |
-| `mesh_groups` | `10, 12` or `none` | Mesh query. Often the rooms of the app. Asked until known; a change shows after a restart of the hub. |
+| `mesh_groups` | `10, 12` or `none` | Mesh query. Often the rooms of the app. Asked until known and, while the device is online, again every hour, so a change made in the app shows within the hour. |
 | `color_duration`, `fade_duration` | milliseconds, as the app uses them | Mesh query, asked again every hour. |
 | `device_clock` | `2026-12-05 09:32:04` | The device's own clock as it was when asked, once an hour. It does not tick in Home Assistant. |
 | `schedules` | for example `timer none, nightlight on 22:30, ..., presence off` | The slots the app asks for, read as the app does; week days, timer length and alarms are not shown. Asked again every hour. |
 | `signal_strength` | dBm | How strong the hub receives the advertisement, at most once a minute. The connected node does not advertise. |
 
-The color loop durations can also be set: `set_color_duration: {}` and `set_fade_duration: {}` add number entities (milliseconds). The app uses 8000 for a color and 2000 (smooth) or 0 for the fade.
+The color loop durations can also be set: `set_color_duration: {}` and `set_fade_duration: {}` add number entities (milliseconds). The app uses 8000 for a color and 2000 (smooth) or 0 for the fade. Without a connection a value is not sent and the number keeps what the device last told.
 
 Already there before: `online`, and `power` and `voltage` of plugs. Our panels did not answer the queries for motion sensor, luminosity and power loss behaviour.
 
@@ -461,7 +461,7 @@ Shows one device or group that is not in your YAML, as a line you can paste unde
 
 #### `active_connections`, `online_devices`, `unconfigured_devices` _(sensor - OPTIONAL)_
 
-Diagnostic sensors of the hub: the number of BLE connections to the mesh, the number of mesh devices reachable through these connections, and the number of mesh devices and groups that are found but not in your YAML. All options of an [ESPHome sensor](https://esphome.io/components/sensor/#base-sensor-configuration) can be used.
+Diagnostic sensors of the hub: the number of BLE connections to the mesh, the number of mesh devices reachable through these connections, and the number of mesh devices and groups that are found but not in your YAML (a group no device is in any more is not counted). All options of an [ESPHome sensor](https://esphome.io/components/sensor/#base-sensor-configuration) can be used.
 
 ###### _Example:_
 ```yaml

@@ -59,7 +59,8 @@ class MeshSender {
   void request(int dest, Request kind, uint32_t argument = 0);
 
   // Sets a duration of the color loop and asks for it afterwards
-  void set_duration(int dest, bool fade, uint32_t milliseconds);
+  // False without a link: then it is only asked for
+  bool set_duration(int dest, bool fade, uint32_t milliseconds);
   // Adds a device to one group or takes it out, then asks for its groups. False without a link.
   bool set_group(int dest, uint8_t group, bool member);
   // False without a link, a scene is not sent later

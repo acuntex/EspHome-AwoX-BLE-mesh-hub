@@ -233,7 +233,8 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   void store_scene(int dest, int scene) { this->scene_(dest, scene, true); }
   void recall_scene(int dest, int scene) { this->scene_(dest, scene, false); }
   // Sets a duration of a device's color loop and asks for it again
-  void set_duration(int dest, bool fade, uint32_t milliseconds);
+  // False when it could not be sent
+  bool set_duration(int dest, bool fade, uint32_t milliseconds);
   // A duration as the device told it
   void on_duration(Device *device, bool fade, uint32_t milliseconds);
   void on_schedule(Device *device, const uint8_t *data, size_t size);

@@ -41,6 +41,8 @@ class MeshConnection : public esp32_ble_client::BLEClientBase {
   // True once the session key of the current link exists
   bool mesh_paired_ = false;
   uint32_t unpaired_since_ = 0;
+  // When the session key of the current link was made
+  uint32_t paired_at_ = 0;
 
   uint32_t pairing_timeout_{5000};
 

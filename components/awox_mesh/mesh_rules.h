@@ -29,6 +29,11 @@ std::vector<int> devices_lost(const std::vector<int> &linked, const std::vector<
 // Connection attempts that never got to pairing, counted up to a limit
 uint8_t one_more_failure(uint8_t failures);
 
+// The count once a link to a device is gone. One that never paired, or was gone again within seconds of pairing,
+// is one more failed attempt: tried again at once it would keep the slot from devices that hold. One that held
+// starts anew.
+uint8_t failures_after_link(uint8_t failures, bool paired, uint32_t paired_for_ms);
+
 // Whether a device may be tried again, `since_failure` in milliseconds
 bool may_connect_again(uint8_t failures, uint32_t since_failure, bool has_active_connection);
 

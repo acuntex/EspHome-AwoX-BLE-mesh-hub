@@ -41,12 +41,37 @@ static void test_back_off_after_failed_attempts() {
   CHECK(!may_connect_again(6, 119999, true) && may_connect_again(6, 120000, true));
 }
 
+// Fault: a link that paired and died seconds later was tried again at once, each time, others never got a turn
+static void test_a_short_lived_link_counts_as_a_failed_attempt() {
+  // Never paired
+  CHECK(failures_after_link(0, false, 0) == 1);
+  CHECK(failures_after_link(6, false, 0) == 6);
+  // Paired, gone within seconds
+  CHECK(failures_after_link(0, true, 0) == 1);
+  CHECK(failures_after_link(2, true, 9999) == 3);
+  // It held: whatever went wrong before is forgotten
+  CHECK(failures_after_link(3, true, 10000) == 0);
+  CHECK(failures_after_link(0, true, 3600000) == 0);
+  // With one connection: the third short link in a row waits three times as long
+  uint8_t third = 0;
+  for (int i = 0; i < 3; i++)
+    third = failures_after_link(third, true, 500);
+  CHECK(third == 3 && !may_connect_again(third, 14999, false) && may_connect_again(third, 15000, false));
+  // After one that held nothing is waited for, whenever the last failure was
+  CHECK(may_connect_again(failures_after_link(third, true, 10000), 0, false));
+}
+
 // Fault: a lost group report was never asked for again
 static void test_when_to_ask_a_device_again() {
   CHECK(!device_info_due(false, false, 0, 0, 100000));  // never asked: the first request is not a repeat
   CHECK(!device_info_due(false, false, 1, 1000, 6000));
   CHECK(device_info_due(false, false, 1, 1000, 6001));
-  CHECK(device_info_due(false, true, 200, 1000, 6001));  // product unknown: keep asking
+  // Product unknown: a few times quickly, then now and then. Fault: a mesh id nothing ever answered for was asked
+  // every five seconds for ever.
+  CHECK(device_info_due(false, true, 4, 1000, 6001));
+  CHECK(!device_info_due(false, true, 5, 1000, 6001));
+  CHECK(!device_info_due(false, false, 200, 1000, 61000));
+  CHECK(device_info_due(false, false, 200, 1000, 61001));
   CHECK(device_info_due(true, false, 4, 1000, 6001));    // groups missing: a few times
   CHECK(!device_info_due(true, false, 5, 1000, 6001));
   // Fault (2026-12-05): after the few tries the groups of a panel stayed unknown until a reboot, and a show on its
@@ -128,6 +153,7 @@ void run_rules_tests() {
   test_the_link_that_has_a_device_sends_to_it();
   test_of_overlapping_connections_the_smaller_one_goes();
   test_which_devices_go_offline_with_a_connection();
+  test_a_short_lived_link_counts_as_a_failed_attempt();
   test_back_off_after_failed_attempts();
   test_when_to_ask_a_device_again();
   test_which_commands_a_group_command_replaces();

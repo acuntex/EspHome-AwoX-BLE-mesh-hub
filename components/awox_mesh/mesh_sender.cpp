@@ -132,7 +132,7 @@ static bool is_setting(Request kind) {
          kind == Request::LOAD_SCENE || kind == Request::SET_GROUP;
 }
 
-void MeshSender::set_duration(int dest, bool fade, uint32_t milliseconds) {
+bool MeshSender::set_duration(int dest, bool fade, uint32_t milliseconds) {
   const Request query = fade ? Request::FADE_DURATION_QUERY : Request::COLOR_DURATION_QUERY;
   // A question already waiting would be answered with the value from before
   for (auto it = this->requests_.begin(); it != this->requests_.end();)
@@ -141,6 +141,7 @@ void MeshSender::set_duration(int dest, bool fade, uint32_t milliseconds) {
   if (this->link_up_)
     this->request(dest, fade ? Request::FADE_DURATION : Request::COLOR_DURATION, milliseconds);
   this->request(dest, query);
+  return this->link_up_;
 }
 
 bool MeshSender::set_group(int dest, uint8_t group, bool member) {

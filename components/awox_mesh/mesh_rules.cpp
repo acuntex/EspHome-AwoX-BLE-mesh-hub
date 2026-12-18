@@ -14,6 +14,8 @@ static constexpr uint8_t ADVERT_MARK = 0x10;
 static constexpr uint8_t MAX_FAILURES = 6;
 static constexpr uint32_t BACK_OFF_MS = 20000;
 static constexpr uint32_t BACK_OFF_ALONE_MS = 5000;
+// A link that lasted this long counts as one that held
+static constexpr uint32_t STABLE_LINK_MS = 10000;
 static constexpr uint32_t INFO_REPEAT_MS = 5000;
 static constexpr uint8_t GROUP_INFO_REQUESTS = 5;
 static constexpr uint32_t GROUP_INFO_LATER_MS = 60000;
@@ -54,13 +56,17 @@ std::vector<int> devices_lost(const std::vector<int> &linked, const std::vector<
 
 uint8_t one_more_failure(uint8_t failures) { return failures < MAX_FAILURES ? failures + 1 : failures; }
 
+uint8_t failures_after_link(uint8_t failures, bool paired, uint32_t paired_for_ms) {
+  return paired && paired_for_ms >= STABLE_LINK_MS ? 0 : one_more_failure(failures);
+}
+
 bool may_connect_again(uint8_t failures, uint32_t since_failure, bool has_active_connection) {
   return since_failure >= failures * (has_active_connection ? BACK_OFF_MS : BACK_OFF_ALONE_MS);
 }
 
 bool device_info_due(bool identified, bool groups_known, uint8_t requests, uint32_t requested_at, uint32_t now) {
-  // Groups are asked for a few times quickly and then now and then: not every device may answer
-  const uint32_t pause = identified && requests >= GROUP_INFO_REQUESTS ? GROUP_INFO_LATER_MS : INFO_REPEAT_MS;
+  // Asked a few times quickly and then now and then: not every device answers, and a mesh id may be no device at all
+  const uint32_t pause = requests >= GROUP_INFO_REQUESTS ? GROUP_INFO_LATER_MS : INFO_REPEAT_MS;
   return (!identified || !groups_known) && requested_at > 0 && now - requested_at > pause;
 }
 

@@ -305,7 +305,7 @@ static void test_a_setting_goes_before_the_queries() {
   Packet p;
   s.request(1, Request::CLOCK_QUERY);
   s.request(2, Request::CLOCK_QUERY);
-  s.set_duration(7, true, 2000);
+  CHECK(s.set_duration(7, true, 2000));
   CHECK(s.take(1000, any, p) && p.dest == 7 && p.command == C_SEQUENCE_FADE_DURATION);
 }
 
@@ -313,7 +313,8 @@ static void test_a_setting_without_a_link_is_dropped() {
   MeshSender s = connected({});
   Packet p;
   s.set_link_up(false);
-  s.set_duration(7, true, 2000);
+  // and says so: the value must not be shown as set
+  CHECK(!s.set_duration(7, true, 2000));
   s.set_link_up(true);
   s.take(1000, any, p);  // the status of all
   CHECK(s.take(1200, any, p) && p.command == COMMAND_DEVICE_INFO_QUERY);

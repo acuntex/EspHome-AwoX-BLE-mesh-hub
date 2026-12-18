@@ -68,10 +68,12 @@ void MeshConnection::on_disconnect_complete(esp_err_t reason) {
 void MeshConnection::set_address(uint64_t address) {
   // BLEClientBase::parse_device() sets the same address again while connecting, keep the device then
   if (this->found_device != nullptr && this->found_device->device.address_uint64() != address) {
-    // A device that never got to pairing is left alone for a while, others get their turn
-    if (address == 0 && !this->mesh_paired_) {
-      this->found_device->failures = one_more_failure(this->found_device->failures);
-      this->found_device->failed_at = esphome::millis();
+    // A device that never got to pairing, or whose link did not last, is left alone for a while: others get their turn
+    if (address == 0) {
+      this->found_device->failures = failures_after_link(this->found_device->failures, this->mesh_paired_,
+                                                         esphome::millis() - this->paired_at_);
+      if (this->found_device->failures > 0)
+        this->found_device->failed_at = esphome::millis();
     }
     this->found_device->connected = false;
     this->found_device = nullptr;
@@ -122,11 +124,13 @@ void MeshConnection::release_linked_mesh_ids(bool keep_shared) {
   for (int mesh_id : devices_lost(this->linked_mesh_ids_, elsewhere, keep_shared)) {
     Device *device = this->mesh_->get_device(mesh_id);
     if (device != nullptr) {
-      if (device->online)
-        device->offline_since = esphome::millis();
+      marked_offline = true;
+      // Already offline: nothing to tell again
+      if (!device->online)
+        continue;
+      device->offline_since = esphome::millis();
       device->online = false;
       this->mesh_->on_availability_changed(device);
-      marked_offline = true;
     }
   }
   this->clear_linked_mesh_ids();
@@ -225,6 +229,9 @@ bool MeshConnection::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
                  this->address_str_, param->notify.value_len);
         break;
       }
+      // Without the session key the packet decrypts to noise, which would be read as a report of some device
+      if (!this->mesh_paired_)
+        break;
       std::string notification = std::string((char *) param->notify.value, param->notify.value_len);
       std::string packet = this->decrypt_packet(notification);
       ESP_LOGV(TAG, "Notification received: %s", string_as_hex_string(packet).c_str());
@@ -269,8 +276,8 @@ bool MeshConnection::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if
           this->generate_session_key(this->random_key, std::string((char *) param->read.value + 1, 8));
           // Packets can only be encrypted from here on
           this->mesh_paired_ = true;
-          if (this->found_device != nullptr)
-            this->found_device->failures = 0;
+          // Whether the attempt counts as a good one is decided when the link ends, see set_address()
+          this->paired_at_ = esphome::millis();
 
           ESP_LOGD(TAG, "[%u] [%s] session key generated", this->get_conn_id(), this->address_str_);
 

@@ -139,7 +139,7 @@ void AwoxMesh::dump_config() {
       this->log_unconfigured_device(device);
   }
   for (Group *group : this->mesh_groups_) {
-    if (group->identified && group->entity == nullptr)
+    if (group->identified && group->entity == nullptr && !group->get_devices().empty())
       this->log_unconfigured_group(group);
   }
 }
@@ -506,6 +506,9 @@ void AwoxMesh::request_status_from_other_connections(const MeshConnection *exclu
 }
 
 void AwoxMesh::on_availability_changed(Device *device) {
+  // Back, for example switched on at the wall: what is still to learn of it is asked quickly again
+  if (device->online && (!device->identified || !device->groups_known))
+    device->info_requests = 0;
   ESP_LOGI(TAG, "Device %d is %s", device->mesh_id, device->online ? "online" : "offline");
   if (device->online && device->entity != nullptr) {
     this->status_check_pending_ = true;
@@ -532,8 +535,9 @@ int AwoxMesh::count_unconfigured() {
     if (device->identified && device->entity == nullptr)
       count++;
   }
+  // A group all devices have left is none any more
   for (Group *group : this->mesh_groups_) {
-    if (group->identified && group->entity == nullptr)
+    if (group->identified && group->entity == nullptr && !group->get_devices().empty())
       count++;
   }
   return count;
@@ -607,7 +611,8 @@ void AwoxMesh::publish_next_unconfigured() {
     }
   }
   for (Group *group : this->mesh_groups_) {
-    if (group->identified && group->entity == nullptr && index++ == this->unconfigured_round_index_) {
+    if (group->identified && group->entity == nullptr && !group->get_devices().empty() &&
+        index++ == this->unconfigured_round_index_) {
       format_group_entry(entry, sizeof(entry), group);
       this->last_unconfigured_sensor_->publish_state(entry);
       this->unconfigured_round_index_++;
@@ -776,8 +781,11 @@ bool AwoxMesh::time_packet_data(std::string &data) {
 #endif
 }
 
-void AwoxMesh::set_duration(int dest, bool fade, uint32_t milliseconds) {
-  this->sender_.set_duration(dest, fade, milliseconds);
+bool AwoxMesh::set_duration(int dest, bool fade, uint32_t milliseconds) {
+  if (this->sender_.set_duration(dest, fade, milliseconds))
+    return true;
+  ESP_LOGW(TAG, "No connection to the mesh, the duration is not set");
+  return false;
 }
 
 void AwoxMesh::on_duration(Device *device, bool fade, uint32_t milliseconds) {
@@ -825,6 +833,12 @@ void AwoxMesh::collect_diagnostics() {
 
   for (Device *device : this->mesh_devices_) {
     if (new_hour) {
+      // Groups change in the app: asked again, what is known stays until the answer. One that is not there is not
+      // asked, its turn comes in the hour it is back.
+      if (device->online) {
+        device->groups_known = false;
+        device->info_requests = 0;
+      }
       device->diagnostics_requests = 0;
       for (size_t i = 0; i < INFO_COUNT; i++) {
         if (asked_again(static_cast<Info>(i)))
@@ -1308,6 +1322,10 @@ void AwoxMesh::run_disco_() {
 void AwoxMesh::scene_(int dest, int scene, bool store) {
   if (scene < 0 || scene > 255) {
     ESP_LOGW(TAG, "Scene numbers are 0 to 255, not %d", scene);
+    return;
+  }
+  if (dest <= 0 || dest > BROADCAST_DESTINATION) {
+    ESP_LOGW(TAG, "%d is no device or group, scene %d is ignored", dest, scene);
     return;
   }
   if (!store)

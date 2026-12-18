@@ -9,8 +9,9 @@ namespace esphome {
 namespace awox_mesh {
 
 void AwoxMeshDurationNumber::control(float value) {
-  this->mesh_->set_duration(this->dest_, this->fade_, static_cast<uint32_t>(value));
-  this->publish_state(value);
+  // Not sent: the value shown stays the one the device last told
+  if (this->mesh_->set_duration(this->dest_, this->fade_, static_cast<uint32_t>(value)))
+    this->publish_state(value);
 }
 
 }  // namespace awox_mesh
