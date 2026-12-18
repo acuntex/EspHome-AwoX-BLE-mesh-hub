@@ -40,6 +40,28 @@ inline bool joins_show(bool show_running, bool member, bool has_snapshot) {
 // A device never heard of gives the report itself, nothing better is known.
 ReportValues joined_snapshot(bool known, const ReportValues &last_known, const ReportValues &report);
 
+// A restore its device has not confirmed yet
+struct PendingRestore {
+  int mesh_id;
+  ReportValues before;
+  // How often it was given again
+  uint8_t tries = 0;
+  // The color the show left on the device, as far as it was heard
+  bool has_left = false;
+  ReportValues left{};
+};
+// Reports of a device that is hard to reach still arrive through the mesh, so a restore can run out again
+constexpr uint8_t RESTORE_TRIES = 3;
+// What the device last reported, when the restore is given and in the moment after the show in which its last colors
+// still come in: a lit plain color is what the show left on it
+void seen_before_restoring(PendingRestore &pending, bool known, const ReportValues &report);
+enum class Pending { KEEP, AGAIN, DONE };
+// What becomes of such a restore at a report of its device. `open` while packets of it may still leave: until then
+// the sender decides, and tells when someone else acted. After that the device was out of reach, switched off at the
+// wall, or did not take it. AGAIN only when it is lit in exactly the color the show left and that is not its own:
+// then nobody touched it since. Anything else it shows is someone's choice, by remote or app.
+Pending pending_restore(const PendingRestore &pending, bool open, bool someone_else, const ReportValues &report);
+
 // Removes the states of devices that are not among `members` from the list and returns them
 std::vector<std::pair<int, ReportValues>> take_outside(std::vector<std::pair<int, ReportValues>> &before,
                                                        const std::vector<int> &members);

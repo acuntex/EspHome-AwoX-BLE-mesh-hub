@@ -52,13 +52,16 @@ static LookValue look_of(const ReportValues &values) {
   return look;
 }
 
-void DestinationIntent::InFlight::add(uint32_t value) {
+void DestinationIntent::InFlight::add(uint32_t value, uint16_t packet) {
   if (this->count == IN_FLIGHT) {
-    for (size_t i = 1; i < IN_FLIGHT; i++)
+    for (size_t i = 1; i < IN_FLIGHT; i++) {
       this->values[i - 1] = this->values[i];
+      this->packets[i - 1] = this->packets[i];
+    }
     this->count--;
   }
-  this->values[this->count++] = value;
+  this->values[this->count] = value;
+  this->packets[this->count++] = packet;
 }
 
 bool DestinationIntent::InFlight::has(uint32_t value) const {
@@ -69,17 +72,31 @@ bool DestinationIntent::InFlight::has(uint32_t value) const {
   return false;
 }
 
-bool DestinationIntent::InFlight::arrived(uint32_t value) {
+bool DestinationIntent::InFlight::arrived(uint32_t value, uint16_t &packet) {
   for (size_t i = 0; i < this->count; i++) {
     if (this->values[i] != value)
       continue;
+    packet = this->packets[i];
     const size_t rest = this->count - i - 1;
-    for (size_t j = 0; j < rest; j++)
+    for (size_t j = 0; j < rest; j++) {
       this->values[j] = this->values[i + 1 + j];
+      this->packets[j] = this->packets[i + 1 + j];
+    }
     this->count = rest;
     return true;
   }
   return false;
+}
+
+void DestinationIntent::InFlight::overtaken(uint16_t packet) {
+  size_t kept = 0;
+  for (size_t i = 0; i < this->count; i++) {
+    if (static_cast<int16_t>(this->packets[i] - packet) < 0)
+      continue;
+    this->values[kept] = this->values[i];
+    this->packets[kept++] = this->packets[i];
+  }
+  this->count = kept;
 }
 
 bool DestinationIntent::has_open_wishes() const {
@@ -178,7 +195,9 @@ bool DestinationIntent::someone_else_(const uint32_t *values) const {
   const bool look_arrives =
       (values[LOOK] >> 24) != (this->reported_[LOOK] >> 24) && this->in_flight_[LOOK].has(values[LOOK]);
   // A brightness packet switches to its kind of look by itself, showing the color or temperature stored there
-  const bool dim_switches = this->in_flight_[BRIGHTNESS].count > 0 && (values[LOOK] >> 24) == this->brightness_kind_ &&
+  // and its own brightness: without that it is a remote that chose this kind of look
+  const bool dim_switches = this->in_flight_[BRIGHTNESS].has(values[BRIGHTNESS]) &&
+                            (values[LOOK] >> 24) == this->brightness_kind_ &&
                             (values[LOOK] >> 24) != (this->reported_[LOOK] >> 24);
   for (int f = 0; f < FIELDS; f++) {
     if (values[f] == this->reported_[f] || this->in_flight_[f].has(values[f]))
@@ -260,8 +279,13 @@ bool DestinationIntent::report(const ReportValues &report, uint32_t now) {
     for (int f = 0; f < FIELDS; f++) {
       Wish &wish = this->wishes_[f];
       // A field that did not change says nothing about what is still on its way
-      if (!this->has_report_ || values[f] != this->reported_[f])
-        this->in_flight_[f].arrived(values[f]);
+      uint16_t packet;
+      if ((!this->has_report_ || values[f] != this->reported_[f]) && this->in_flight_[f].arrived(values[f], packet)) {
+        // The packet that brought it got there, so one that left before it is lost and not late: a value of such a
+        // packet showing up from here on is someone else's
+        for (InFlight &in_flight : this->in_flight_)
+          in_flight.overtaken(packet);
+      }
       if (!wish.open || (f == BRIGHTNESS && (effect || (values[LOOK] >> 24) != this->brightness_kind_)))
         continue;
       // A report says nothing about a packet that has not left, except that it is not needed after a gap
@@ -470,10 +494,11 @@ void DestinationIntent::sent(Action action, uint32_t now) {
     wish.doubted = false;
   };
   // What may now show up in a report
-  this->in_flight_[field].add(this->wishes_[field].value);
+  this->packet_++;
+  this->in_flight_[field].add(this->wishes_[field].value, this->packet_);
   // A color, temperature or brightness packet also switches on
   if (field != POWER && !(this->has_report_ && this->reported_[POWER] == 1 && this->in_flight_[POWER].count == 0))
-    this->in_flight_[POWER].add(1);
+    this->in_flight_[POWER].add(1, this->packet_);
   const bool covers_power = field != POWER && this->wishes_[POWER].open && this->wishes_[POWER].value == 1;
   mark(this->wishes_[field]);
   if (covers_power)

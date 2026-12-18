@@ -111,10 +111,14 @@ class DestinationIntent {
   // once it did, neither it nor an older one is expected again.
   struct InFlight {
     uint32_t values[IN_FLIGHT] = {};
+    // The number of the packet a value left with, see packet_
+    uint16_t packets[IN_FLIGHT] = {};
     size_t count = 0;
-    void add(uint32_t value);
-    // False when `value` is not on its way
-    bool arrived(uint32_t value);
+    void add(uint32_t value, uint16_t packet);
+    // False when `value` is not on its way, else `packet` is the one it left with
+    bool arrived(uint32_t value, uint16_t &packet);
+    // What left before `packet` is not expected any more
+    void overtaken(uint16_t packet);
     bool has(uint32_t value) const;
   };
 
@@ -137,6 +141,8 @@ class DestinationIntent {
   bool brightness_hint_color_ = false;
   Wish wishes_[FIELDS];
   InFlight in_flight_[FIELDS];
+  // Counts the packets sent, may wrap: far more than IN_FLIGHT apart is never compared
+  uint16_t packet_ = 0;
   uint32_t reported_[FIELDS] = {};
   bool has_report_ = false;
   // The color mode of the last report, an effect does not say it by its look

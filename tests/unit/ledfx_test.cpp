@@ -13,6 +13,11 @@ using esphome::awox_mesh::take_outside;
 using esphome::awox_mesh::layout_members;
 using esphome::awox_mesh::LedReceiver;
 using esphome::awox_mesh::parse_layout;
+using esphome::awox_mesh::Pending;
+using esphome::awox_mesh::pending_restore;
+using esphome::awox_mesh::PendingRestore;
+using esphome::awox_mesh::RESTORE_TRIES;
+using esphome::awox_mesh::seen_before_restoring;
 
 // A DDP data packet as LedFx sends it: version 1 with push, RGB, default display
 static std::vector<uint8_t> ddp(const std::vector<uint8_t> &data, uint32_t offset = 0, uint8_t flags = 0x41) {
@@ -254,7 +259,78 @@ static void test_a_device_that_joins_a_running_show_gets_its_last_state_back() {
   CHECK(joined_snapshot(true, known, loop).sequence_mode);
 }
 
+// Out of reach when the show ended: the packets of the restore ran out, the first report after that decides
+static void test_a_restore_that_did_not_get_through_is_repeated() {
+  ReportValues before;
+  before.state = true;
+  before.temperature = 60;
+  before.white_brightness = 90;
+  ReportValues show = before;
+  show.color_mode = true;
+  show.red = 200;
+  show.color_brightness = 100;
+  // The last the hub heard of it during the show was this color
+  PendingRestore pending{7, before};
+  seen_before_restoring(pending, true, show);
+  // Back with exactly that color and no packet of the restore open any more
+  CHECK(pending_restore(pending, false, false, show) == Pending::AGAIN);
+  // While packets are open the sender deals with it
+  CHECK(pending_restore(pending, true, false, show) == Pending::KEEP);
+  // Someone else changed it meanwhile
+  CHECK(pending_restore(pending, true, true, show) == Pending::DONE);
+  CHECK(pending_restore(pending, false, true, show) == Pending::DONE);
+  // The priority of a remote or the app: any other color was chosen by someone since
+  ReportValues green = show;
+  green.red = 0;
+  green.green = 255;
+  CHECK(pending_restore(pending, false, false, green) == Pending::DONE);
+  ReportValues dimmed = show;
+  dimmed.color_brightness = 40;
+  CHECK(pending_restore(pending, false, false, dimmed) == Pending::DONE);
+  // Not for ever: a device that never takes it is left alone
+  PendingRestore tried = pending;
+  tried.tries = RESTORE_TRIES;
+  CHECK(pending_restore(tried, false, false, show) == Pending::DONE);
+  tried.tries = RESTORE_TRIES - 1;
+  CHECK(pending_restore(tried, false, false, show) == Pending::AGAIN);
+  // Nothing a show never sends, and never a lamp someone switched off: a restore would switch it on
+  ReportValues loop = show;
+  loop.sequence_mode = true;
+  CHECK(pending_restore(pending, false, false, loop) == Pending::DONE);
+  ReportValues candle = show;
+  candle.candle_mode = true;
+  CHECK(pending_restore(pending, false, false, candle) == Pending::DONE);
+  CHECK(pending_restore(pending, false, false, before) == Pending::DONE);
+  ReportValues dark = show;
+  dark.state = false;
+  CHECK(pending_restore(pending, false, false, dark) == Pending::DONE);
+  // It was off before the show and is back lit in the color of the show: off again
+  PendingRestore was_off = pending;
+  was_off.before.state = false;
+  CHECK(pending_restore(was_off, false, false, show) == Pending::AGAIN);
+  // The color it had before is there: done, also when the show left the same one
+  PendingRestore was_color{7, show};
+  seen_before_restoring(was_color, true, show);
+  CHECK(pending_restore(was_color, false, false, show) == Pending::DONE);
+  // Nothing known of what the show left on it: no color can be told from a chosen one
+  PendingRestore unknown{7, before};
+  CHECK(pending_restore(unknown, false, false, show) == Pending::DONE);
+  seen_before_restoring(unknown, false, show);
+  CHECK(pending_restore(unknown, false, false, show) == Pending::DONE);
+  seen_before_restoring(unknown, true, before);
+  CHECK(pending_restore(unknown, false, false, show) == Pending::DONE);
+  // A color of the show that arrives right after it is the one it left
+  seen_before_restoring(pending, true, green);
+  CHECK(pending_restore(pending, false, false, green) == Pending::AGAIN);
+  CHECK(pending_restore(pending, false, false, show) == Pending::DONE);
+  // What is not a lit plain color does not replace it
+  seen_before_restoring(pending, true, dark);
+  seen_before_restoring(pending, true, before);
+  CHECK(pending_restore(pending, false, false, green) == Pending::AGAIN);
+}
+
 void run_ledfx_tests() {
+  test_a_restore_that_did_not_get_through_is_repeated();
   test_a_device_that_joins_a_running_show_gets_its_last_state_back();
   test_a_silent_stream_stays_silent_when_the_clock_wraps();
   test_states_outside_the_new_show_are_taken_out();

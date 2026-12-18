@@ -908,14 +908,59 @@ void AwoxMesh::on_online_report(Device *device, const ReportValues &values) {
   device->reported = true;
   device->reported_values = values;
   const bool disco = this->show_running_() || this->disco_settling_;
-  if (!(disco && id_in_vector(device->mesh_id, this->disco_members_)) &&
-      this->sender_.destination(device->mesh_id).report(values, esphome::millis()))
+  const bool someone_else = !(disco && id_in_vector(device->mesh_id, this->disco_members_)) &&
+                            this->sender_.destination(device->mesh_id).report(values, esphome::millis());
+  if (someone_else)
     ESP_LOGI(TAG, "Device %d was changed by someone else, giving up the open command", device->mesh_id);
+  this->check_pending_restore_(device, values, someone_else);
   this->apply_shown(device);
+}
+
+void AwoxMesh::check_pending_restore_(Device *device, const ReportValues &values, bool someone_else) {
+  const int mesh_id = device->mesh_id;
+  auto pending = std::find_if(this->restores_pending_.begin(), this->restores_pending_.end(),
+                              [mesh_id](const PendingRestore &restore) { return restore.mesh_id == mesh_id; });
+  if (pending == this->restores_pending_.end())
+    return;
+  const bool open = this->sender_.destination(mesh_id).has_open_wishes();
+  const Pending verdict = pending_restore(*pending, open, someone_else, values);
+  if (verdict == Pending::KEEP) {
+    // Only right after the show a color is surely a late one of it, later it can be someone's choice
+    if (this->disco_settling_ && id_in_vector(mesh_id, this->disco_members_))
+      seen_before_restoring(*pending, true, values);
+    return;
+  }
+  // Without a link the packets would run out again: the next report decides
+  if (verdict == Pending::AGAIN && !this->has_other_paired_link(nullptr))
+    return;
+  const PendingRestore given = *pending;
+  this->restores_pending_.erase(pending);
+  // During a show its members are captured, see start_show_(): this one is none of them
+  if (verdict == Pending::AGAIN) {
+    ESP_LOGI(TAG, "Device %d still has the color of the last show, restoring it again", mesh_id);
+    this->restore_(mesh_id, given.before, restoring_command(given.before), given.tries + 1);
+  }
+}
+
+void AwoxMesh::forget_pending_restores_(int dest) {
+  // As for open commands, see drop_group_members_(): a group whose members are not known can be any device
+  std::vector<int> hit{dest};
+  if (dest >= GROUP_DESTINATION) {
+    std::vector<int> all;
+    for (Device *device : this->mesh_devices_)
+      all.push_back(device->mesh_id);
+    hit = replaced_by_group_command(dest - GROUP_DESTINATION, this->members_of_(dest), all);
+  }
+  this->restores_pending_.erase(
+      std::remove_if(this->restores_pending_.begin(), this->restores_pending_.end(),
+                     [&hit](const PendingRestore &restore) { return id_in_vector(restore.mesh_id, hit); }),
+      this->restores_pending_.end());
 }
 
 void AwoxMesh::command(int dest, const Command &command) {
   this->disarm_ledfx_for_command_(dest);
+  // The command is what counts from here on, not a restore that did not get through
+  this->forget_pending_restores_(dest);
   // Without a link a restore waits: a command meanwhile changes what is to be restored
   if (!this->show_running_() && !this->disco_before_.empty() && !this->has_other_paired_link(nullptr)) {
     const std::vector<int> members = this->members_of_(dest);
@@ -1054,7 +1099,17 @@ void AwoxMesh::start_show_(const std::vector<int> &members, const std::vector<in
     this->publish_held_back_();
   // Kept from before a lost link, but no longer part of the show
   for (const auto &left : take_outside(this->disco_before_, members))
-    this->restore_(left.first, restoring_command(left.second));
+    this->restore_(left.first, left.second, restoring_command(left.second));
+  // A restore that has not got through is still what its device gets back, not the color it may show now
+  for (const PendingRestore &pending : this->restores_pending_) {
+    if (id_in_vector(pending.mesh_id, members) && !has_snapshot(this->disco_before_, pending.mesh_id))
+      this->disco_before_.emplace_back(pending.mesh_id, pending.before);
+  }
+  this->restores_pending_.erase(std::remove_if(this->restores_pending_.begin(), this->restores_pending_.end(),
+                                               [&members](const PendingRestore &pending) {
+                                                 return id_in_vector(pending.mesh_id, members);
+                                               }),
+                                this->restores_pending_.end());
   for (int mesh_id : members) {
     // Still captured from before a lost link
     if (has_snapshot(this->disco_before_, mesh_id)) {
@@ -1187,16 +1242,27 @@ void AwoxMesh::restore_after_disco_(int dest, const Command *command) {
   const std::vector<int> members = this->members_of_(dest);
   for (const auto &member : before) {
     Command restore = restoring_command(member.second);
-    if (command != nullptr && hits_any(dest, members, {member.first}))
+    ReportValues wanted = member.second;
+    if (command != nullptr && hits_any(dest, members, {member.first})) {
       restore = on_top_of(restore, *command);
-    this->restore_(member.first, restore);
+      wanted = apply_command(wanted, *command);
+    }
+    this->restore_(member.first, wanted, restore);
   }
 }
 
-void AwoxMesh::restore_(int mesh_id, const Command &command) {
+void AwoxMesh::restore_(int mesh_id, const ReportValues &before, const Command &command, uint8_t tries) {
   Device *device = this->get_device(mesh_id);
   if (device == nullptr)
     return;
+  this->restores_pending_.erase(std::remove_if(this->restores_pending_.begin(), this->restores_pending_.end(),
+                                               [mesh_id](const PendingRestore &pending) {
+                                                 return pending.mesh_id == mesh_id;
+                                               }),
+                                this->restores_pending_.end());
+  PendingRestore pending{mesh_id, before, tries};
+  seen_before_restoring(pending, device->reported, device->reported_values);
+  this->restores_pending_.push_back(pending);
   this->sender_.command_given(mesh_id);
   this->sender_.destination(mesh_id).restore(command, esphome::millis());
   device->commanded = true;
@@ -1262,6 +1328,8 @@ void AwoxMesh::scene_(int dest, int scene, bool store) {
   }
   if (store)
     return;
+  // The scene is what counts from here on, also over a restore just given for stopping the show
+  this->forget_pending_restores_(dest);
   if (dest >= GROUP_DESTINATION) {
     this->drop_group_members_(dest);
     return;

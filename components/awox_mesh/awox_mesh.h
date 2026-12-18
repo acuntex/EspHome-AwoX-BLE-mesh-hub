@@ -108,7 +108,9 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   bool hits_disco_(int dest) const;
   std::vector<int> members_of_(int dest) const;
   void command_(int dest, const Command &command);
-  void restore_(int mesh_id, const Command &command);
+  void restore_(int mesh_id, const ReportValues &before, const Command &command, uint8_t tries = 0);
+  void check_pending_restore_(Device *device, const ReportValues &values, bool someone_else);
+  void forget_pending_restores_(int dest);
   // Gives up the open commands of what a command or scene for a group replaces
   void drop_group_members_(int dest);
 
@@ -288,6 +290,8 @@ class AwoxMesh : public esp32_ble_tracker::ESPBTDeviceListener, public Component
   // All devices of the disco group, and what those that were reachable showed before
   std::vector<int> disco_members_{};
   std::vector<std::pair<int, ReportValues>> disco_before_{};
+  // Restores given that their device has not confirmed: one that was out of reach gets it again when it is back
+  std::vector<PendingRestore> restores_pending_{};
   // Late reports of disco colors say nothing about commands for a moment
   uint32_t disco_ended_{0};
   bool disco_settling_{false};

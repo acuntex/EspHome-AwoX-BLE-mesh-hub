@@ -992,6 +992,108 @@ static void test_the_restore_is_confirmed_as_usual() {
   CHECK(!d.has_open_wishes());
 }
 
+// The priority of a remote: a brightness packet that switched the look would show its own brightness
+static void test_a_remote_switching_to_color_is_not_the_own_brightness_packet() {
+  DestinationIntent d = lit();
+  Command c = brightness(31);
+  c.has_brightness_look = true;
+  c.brightness_look = Look::COLOR;
+  d.command(c, 1000);
+  CHECK(d.next(1000) == Action::SEND_BRIGHTNESS);
+  d.sent(Action::SEND_BRIGHTNESS, 1000);  // lost
+  CHECK(d.report(color(10, 20, 30, 68), 2040));
+  CHECK(!d.has_open_wishes());
+  for (uint32_t now = 2100; now < 9000; now += 180) {
+    d.tick(now, true);
+    CHECK(d.next(now) == Action::NONE);
+  }
+  // The own packet, with the color stored in the panel, is still no one else
+  DestinationIntent own = lit();
+  own.command(c, 1000);
+  own.sent(Action::SEND_BRIGHTNESS, 1000);
+  CHECK(!own.report(color(10, 20, 30, 31), 1200));
+  CHECK(!own.has_open_wishes());
+}
+
+// A lost "off" must not explain a later one: once a packet sent after it has shown up, it is not coming any more
+static void test_a_lost_off_does_not_hide_a_remote_switching_off() {
+  DestinationIntent d = lit();
+  d.command(power(false), 1000);
+  d.sent(Action::SEND_POWER, 1000);  // lost
+  d.command(red_dimmed(33), 1600);
+  d.sent(Action::SEND_LOOK, 1620);
+  d.sent(Action::SEND_BRIGHTNESS, 1800);  // lost
+  CHECK(!d.report(color(255, 0, 0, 50), 1820));
+  CHECK(d.has_open_wishes());
+  ReportValues off = color(255, 0, 0, 50);
+  off.state = false;
+  CHECK(d.report(off, 2500));
+  CHECK(!d.has_open_wishes());
+  for (uint32_t now = 2600; now < 9000; now += 180) {
+    d.tick(now, true);
+    CHECK(d.next(now) == Action::NONE);
+  }
+}
+
+// Not too eager: the own "off" that is only late keeps its explanation, nothing sent after it has shown up yet
+static void test_a_late_own_off_is_still_explained() {
+  DestinationIntent d = lit();
+  d.command(power(false), 1000);
+  d.sent(Action::SEND_POWER, 1000);
+  d.command(red_dimmed(33), 1600);
+  d.sent(Action::SEND_LOOK, 1620);
+  ReportValues off = white(false);
+  CHECK(!d.report(off, 1700));
+  CHECK(d.has_open_wishes());
+}
+
+// The price of that: an own "off" that gets to the panel after a packet sent later is taken for someone else's.
+// The panel is off then, and stays off, instead of being switched on by a resend.
+static void test_an_own_off_that_arrives_out_of_order_ends_the_command() {
+  DestinationIntent d = lit();
+  d.command(power(false), 1000);
+  d.sent(Action::SEND_POWER, 1000);
+  d.command(red_dimmed(33), 1600);
+  d.sent(Action::SEND_LOOK, 1620);
+  CHECK(!d.report(color(255, 0, 0, 50), 1800));
+  ReportValues off = color(255, 0, 0, 50);
+  off.state = false;
+  CHECK(d.report(off, 1900));
+  CHECK(!d.has_open_wishes());
+  CHECK(d.next(1900) == Action::NONE);
+}
+
+// The packet numbers wrap: the order is kept across that
+static void test_the_order_of_packets_survives_a_wrap() {
+  DestinationIntent d = lit();
+  uint32_t now = 1000;
+  // Packets up to shortly before the counter wraps, each confirmed
+  for (int i = 0; i < 65530; i++) {
+    const bool on = i % 2 == 1;
+    d.command(power(on), now);
+    d.sent(Action::SEND_POWER, now);
+    d.report(white(on), now + 100);
+    now += 200;
+  }
+  CHECK(d.shown().power && !d.has_open_wishes());
+  d.report(color(255, 0, 0, 50), now);
+  now += 200;
+  d.command(power(false), now);
+  d.sent(Action::SEND_POWER, now);  // lost, shortly before the wrap
+  // A slider, the wrap happens in it
+  for (int i = 0; i < 20; i++) {
+    d.command(brightness(static_cast<uint8_t>(20 + i)), now + 10);
+    d.sent(Action::SEND_BRIGHTNESS, now + 10);
+  }
+  // The one before the last shows up, sent after the wrap: the off before it is lost
+  CHECK(!d.report(color(255, 0, 0, 38), now + 200));
+  CHECK(d.has_open_wishes());
+  ReportValues off = color(255, 0, 0, 38);
+  off.state = false;
+  CHECK(d.report(off, now + 900));
+  CHECK(!d.has_open_wishes());
+}
+
 void run_intent_tests() {
   test_a_second_late_color_before_the_question_is_tolerated();
   test_the_restores_own_color_does_not_use_up_the_allowance();
@@ -1057,4 +1159,9 @@ void run_intent_tests() {
   test_brightness_ends_with_its_look();
   test_lost_brightness_of_a_light_command_is_sent_again();
   test_brightness_alone_switches_the_look();
+  test_a_remote_switching_to_color_is_not_the_own_brightness_packet();
+  test_a_lost_off_does_not_hide_a_remote_switching_off();
+  test_a_late_own_off_is_still_explained();
+  test_the_order_of_packets_survives_a_wrap();
+  test_an_own_off_that_arrives_out_of_order_ends_the_command();
 }

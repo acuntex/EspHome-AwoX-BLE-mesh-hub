@@ -76,6 +76,33 @@ ReportValues joined_snapshot(bool known, const ReportValues &last_known, const R
   return before;
 }
 
+static bool lit_plain_color(const ReportValues &values) {
+  return values.state && values.color_mode && !values.sequence_mode && !values.candle_mode;
+}
+
+static bool same_color(const ReportValues &a, const ReportValues &b) {
+  return a.red == b.red && a.green == b.green && a.blue == b.blue && a.color_brightness == b.color_brightness;
+}
+
+void seen_before_restoring(PendingRestore &pending, bool known, const ReportValues &report) {
+  if (!known || !lit_plain_color(report))
+    return;
+  pending.has_left = true;
+  pending.left = report;
+}
+
+Pending pending_restore(const PendingRestore &pending, bool open, bool someone_else, const ReportValues &report) {
+  if (someone_else)
+    return Pending::DONE;
+  if (open)
+    return Pending::KEEP;
+  if (pending.tries >= RESTORE_TRIES || !pending.has_left || !lit_plain_color(report) ||
+      !same_color(pending.left, report))
+    return Pending::DONE;
+  const bool own = lit_plain_color(pending.before) && same_color(pending.before, report);
+  return own ? Pending::DONE : Pending::AGAIN;
+}
+
 std::vector<std::pair<int, ReportValues>> take_outside(std::vector<std::pair<int, ReportValues>> &before,
                                                        const std::vector<int> &members) {
   std::vector<std::pair<int, ReportValues>> kept, outside;
