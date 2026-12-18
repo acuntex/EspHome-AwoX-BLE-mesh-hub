@@ -16,6 +16,8 @@ static constexpr uint32_t BACK_OFF_MS = 20000;
 static constexpr uint32_t BACK_OFF_ALONE_MS = 5000;
 // A link that lasted this long counts as one that held
 static constexpr uint32_t STABLE_LINK_MS = 10000;
+// Time after the last device came online before its status is asked again
+static constexpr uint32_t STATUS_CHECK_AFTER_ONLINE_MS = 3000;
 static constexpr uint32_t INFO_REPEAT_MS = 5000;
 static constexpr uint8_t GROUP_INFO_REQUESTS = 5;
 static constexpr uint32_t GROUP_INFO_LATER_MS = 60000;
@@ -62,6 +64,10 @@ uint8_t failures_after_link(uint8_t failures, bool paired, uint32_t paired_for_m
 
 bool may_connect_again(uint8_t failures, uint32_t since_failure, bool has_active_connection) {
   return since_failure >= failures * (has_active_connection ? BACK_OFF_MS : BACK_OFF_ALONE_MS);
+}
+
+bool status_check_due(bool pending, uint32_t since_online_ms, bool show) {
+  return pending && !show && since_online_ms >= STATUS_CHECK_AFTER_ONLINE_MS;
 }
 
 bool device_info_due(bool identified, bool groups_known, uint8_t requests, uint32_t requested_at, uint32_t now) {

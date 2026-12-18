@@ -2,13 +2,13 @@
 
 ## About this fork
 
-This is a fork of [fsaris/EspHome-AwoX-BLE-mesh-hub](https://github.com/fsaris/EspHome-AwoX-BLE-mesh-hub), which does the hard work. Use the branch `eglo-hub`; `main` follows the original. It differs from the original in these ways (state 2026-12-18 on top of the original at `6d23bf5`, tested with EGLO panels on an ESP32-S3):
+This is a fork of [fsaris/EspHome-AwoX-BLE-mesh-hub](https://github.com/fsaris/EspHome-AwoX-BLE-mesh-hub), which does the hard work. Use the branch `eglo-hub`; `main` follows the original. It differs from the original in these ways (state 2026-12-18 on top of the original at `23c2787`, tested with EGLO panels on an ESP32-S3):
 
 - **Disco**: a rainbow on a mesh group, up to 20 changes of color per second, with auto off; the panels get their state back afterwards. See [Groups and disco](#groups-and-disco).
 - **LedFx**: the hub takes colors by DDP, for one group, several zones or single devices. See [Groups and disco](#groups-and-disco).
 - **Effects and scenes**: the color loop variants of the app next to `Candle` and `Color loop`, scenes stored in the lamps, adding and removing mesh groups, and the durations of the color loop. See [Effects and scenes](#effects-and-scenes).
 - **Commands** work differently, see [Command confirmation](#command-confirmation): shown at once, followed for a few seconds (`command_window`, `retry_delay`), newest wins, and a change made by remote control or app has priority.
-- **State** is not taken from reports marked offline, and offline members do not decide a group state.
+- **State** is not taken from reports marked offline, and offline members do not decide a group state. The status the original asks for again after a device came online waits until a running disco or LedFx show is over.
 - **Protocol** as the AwoX app speaks it, see [Protocol: what differs from the original](#protocol-what-differs-from-the-original), and [diagnostic sensors](#diagnostics) for what the devices tell about themselves.
 - **Connections**: back off from devices that can not be paired or whose link is gone again within ten seconds, reports are only read once a link is paired, and fixes in the handling of connection slots, also with several connections.
 - **Configuration** that silently did nothing is rejected or normalised.

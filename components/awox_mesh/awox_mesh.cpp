@@ -19,8 +19,6 @@ static const int RSSI_NOT_AVAILABLE = -9999;
 static constexpr size_t ENTRY_BUFFER_SIZE = 256;
 // Longest time a group keeps a commanded state while waiting for its members to report it
 static constexpr uint32_t GROUP_COMMAND_HOLD_MS = 5000;
-// Time after the last device came online before its status is asked again
-static constexpr uint32_t STATUS_CHECK_AFTER_ONLINE_MS = 3000;
 
 static bool id_in_vector(int mesh_id, const std::vector<int> &vector) {
   std::vector<int>::const_iterator position = std::find(vector.begin(), vector.end(), mesh_id);
@@ -166,7 +164,8 @@ void AwoxMesh::loop() {
 
   const uint32_t now = esphome::millis();
 
-  if (this->status_check_pending_ && now - this->status_check_since_ >= STATUS_CHECK_AFTER_ONLINE_MS) {
+  if (status_check_due(this->status_check_pending_, now - this->status_check_since_,
+                       this->show_running_() || this->disco_settling_)) {
     this->status_check_pending_ = false;
     ESP_LOGD(TAG, "Request status again, a device came online");
     this->request_status_from_other_connections(nullptr);
@@ -505,12 +504,12 @@ void AwoxMesh::request_status_from_other_connections(const MeshConnection *exclu
   }
 }
 
-void AwoxMesh::on_availability_changed(Device *device) {
+void AwoxMesh::on_availability_changed(Device *device, bool changed) {
   // Back, for example switched on at the wall: what is still to learn of it is asked quickly again
-  if (device->online && (!device->identified || !device->groups_known))
+  if (changed && device->online && (!device->identified || !device->groups_known))
     device->info_requests = 0;
   ESP_LOGI(TAG, "Device %d is %s", device->mesh_id, device->online ? "online" : "offline");
-  if (device->online && device->entity != nullptr) {
+  if (changed && device->online && device->entity != nullptr) {
     this->status_check_pending_ = true;
     this->status_check_since_ = esphome::millis();
   }
@@ -1291,7 +1290,8 @@ void AwoxMesh::publish_held_back_() {
     Device *device = this->get_device(mesh_id);
     if (device != nullptr && (device->reported || device->commanded)) {
       this->publish_state(device);
-      this->on_availability_changed(device);
+      // Held back, not changed: nothing came online
+      this->on_availability_changed(device, false);
     }
   }
 }

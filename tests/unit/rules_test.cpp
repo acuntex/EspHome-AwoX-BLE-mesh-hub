@@ -143,7 +143,17 @@ static void test_what_hits_a_disco() {
   CHECK(hits_any(0x8005, {3, 9}, disco) && !hits_any(0x8005, {9}, disco));
 }
 
+// The status of all, asked again a moment after a device came online, would add its answers to the packets of a show
+static void test_the_status_after_coming_online_waits_for_a_show() {
+  CHECK(!status_check_due(false, 60000, false));
+  CHECK(!status_check_due(true, 2999, false));
+  CHECK(status_check_due(true, 3000, false));
+  // During a show and the moment after it: later
+  CHECK(!status_check_due(true, 60000, true));
+}
+
 void run_rules_tests() {
+  test_the_status_after_coming_online_waits_for_a_show();
   test_whose_state_a_show_keeps();
   test_what_hits_a_disco();
   test_which_destinations_a_command_touches();

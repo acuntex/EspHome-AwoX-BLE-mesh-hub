@@ -37,6 +37,10 @@ uint8_t failures_after_link(uint8_t failures, bool paired, uint32_t paired_for_m
 // Whether a device may be tried again, `since_failure` in milliseconds
 bool may_connect_again(uint8_t failures, uint32_t since_failure, bool has_active_connection);
 
+// Whether to ask for the status of all now, a moment after a device came online (it may have reported before it had
+// its power-on state). Not while a show runs or settles: the answers of all would compete with its packets.
+bool status_check_due(bool pending, uint32_t since_online_ms, bool show);
+
 // Whether product and groups of a device should be asked for again
 bool device_info_due(bool identified, bool groups_known, uint8_t requests, uint32_t requested_at, uint32_t now);
 
